@@ -3,6 +3,20 @@
 const TIMEOUT_MS = 90_000;
 
 /**
+ * Our server always answers with JSON {error}. A response without it came
+ * from the hosting platform (server waking up, restarting or crashed), so
+ * explain that in plain words instead of "Request failed (502)".
+ */
+function hostErrorMessage(status) {
+  if (status === 502 || status === 503) {
+    return `The server isn't responding right now (error ${status}). If the app was idle it may be waking up: wait about 30 seconds and try again.`;
+  }
+  if (status === 504) return 'The server took too long to answer (error 504). Try again, or use fewer files.';
+  if (status === 413) return 'That upload is too large. Try fewer or smaller files.';
+  return `Something went wrong (error ${status}). Please try again.`;
+}
+
+/**
  * Fetch JSON with timeout and readable errors.
  * @param {string} path
  * @param {RequestInit} [options]
@@ -13,7 +27,7 @@ async function requestJson(path, options = {}) {
   try {
     const res = await fetch(path, { ...options, signal: controller.signal });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+    if (!res.ok) throw new Error(data.error || hostErrorMessage(res.status));
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('The request took too long. Please try again.', { cause: err });

@@ -69,7 +69,7 @@ function addSource(name, text, { type, isPrivate = false } = {}) {
   state.sources.push({ key: crypto.randomUUID(), name, type: type ?? withIds[0].type, private: isPrivate, records: withIds });
   invalidateResults();
   renderSources();
-  announce(`Added ${name}: ${withIds.length} entries.`);
+  announce(`Added ${name}: ${withIds.length} entries.`, 'success');
 }
 
 function invalidateResults() {
@@ -84,10 +84,16 @@ function invalidateResults() {
 
 /* ---------- status & busy ---------- */
 
-function announce(message, isError = false) {
+/**
+ * Show a status banner. kind: 'info' (default), 'success', 'busy', or
+ * 'error' (true is accepted for backwards compatibility).
+ */
+function announce(message, kind = 'info') {
   const status = $('status');
+  const type = kind === true ? 'error' : (kind || 'info');
   status.textContent = message;
-  status.classList.toggle('error', isError);
+  status.classList.remove('error', 'success', 'busy', 'info');
+  status.classList.add(type);
 }
 
 async function withBusy(button, label, task) {
@@ -95,7 +101,7 @@ async function withBusy(button, label, task) {
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   button.textContent = label;
-  announce(`${label} This can take up to a minute.`);
+  announce(`${label} This can take up to a minute.`, 'busy');
   try {
     await task();
   } catch (err) {
@@ -123,7 +129,11 @@ function selectTab(tab, focus = true) {
 }
 
 function setTabsEnabled(enabled) {
-  for (const t of tabs().slice(1)) t.setAttribute('aria-disabled', String(!enabled));
+  for (const t of tabs().slice(1)) {
+    t.setAttribute('aria-disabled', String(!enabled));
+    if (enabled) t.removeAttribute('title');
+    else t.title = 'Add your data and run "Analyse my year" first';
+  }
 }
 
 function initTabs() {
@@ -177,6 +187,7 @@ function dateRange(records) {
 function renderSources() {
   const has = state.sources.length > 0;
   $('sources-table').hidden = !has;
+  $('sources-card').hidden = !has;
   $('sources-empty').hidden = has;
   $('analyze-btn').disabled = !has;
 
@@ -220,7 +231,7 @@ async function loadDemo() {
   const texts = await Promise.all(DEMO_FILES.map((f) => fetch(`demo/${f.name}`).then((r) => r.text())));
   DEMO_FILES.forEach((f, i) => addSource(f.name, texts[i], { isPrivate: Boolean(f.private) }));
   $('focus').value = 'Which months drained the team most, and what drove our biggest SaaS and agency wins?';
-  announce(`B2B SaaS & Agency demo loaded (PulseStack Media): ${allRecords().length} entries from ${DEMO_FILES.length} sources. "family-notes.md" (board & compensation notes) is pre-marked private.`);
+  announce(`Sample year loaded (PulseStack Media): ${allRecords().length} entries from ${DEMO_FILES.length} sources. "family-notes.md" is already marked private. Next: press "Analyse my year".`, 'success');
 }
 
 /* ---------- step 2: insights ---------- */
@@ -301,7 +312,7 @@ async function submitChallenge(e) {
     Object.assign(insight, result.insight, { challenge: { objection, verdict: result.verdict, response: result.response } });
     $('challenge-dialog').close();
     renderInsights();
-    announce(`Challenge result: insight ${result.verdict}.`);
+    announce(`Challenge result: insight ${result.verdict}.`, 'success');
   });
 }
 
@@ -333,7 +344,7 @@ async function submitQuestion(e) {
     state.chat.push({ role: 'user', text: question }, { role: 'assistant', text: res.answer, ...res });
     $('question').value = '';
     renderChat();
-    announce('Answer ready.');
+    announce('Answer ready.', 'success');
   });
 }
 
@@ -376,7 +387,7 @@ async function submitPlan(e) {
     const plan = await postJson('/api/plan', { records: allRecords(), insights: insightsForApi(), goals: $('goals').value });
     state.plan = plan;
     renderPlan(plan);
-    announce('Plan ready.');
+    announce('Plan ready.', 'success');
   });
 }
 
@@ -403,7 +414,7 @@ async function submitStory(e) {
       story.sections.map((s) => [el('h4', {}, s.heading), el('p', {}, s.body)]),
       el('p', { class: 'closing' }, story.closing));
     $('story-actions').hidden = false;
-    announce('Story ready.');
+    announce('Story ready.', 'success');
   });
 }
 
@@ -428,7 +439,7 @@ function buildExport(kind) {
   const msg = `${kind === 'deck' ? 'Deck' : 'Report'} downloaded${shareable ? ` (shareable: ${content.excludedInsights} private or withdrawn insight(s) left out)` : ''}.${missing.length ? ` Tip: generate your ${missing.join(' and ')} to include them.` : ''}${kind !== 'md' ? ' Open it and use Print → Save as PDF for a PDF.' : ''}`;
   $('report-status').hidden = false;
   $('report-status').textContent = msg;
-  announce(msg);
+  announce(msg, 'success');
 }
 
 /* ---------- analyse ---------- */
@@ -442,7 +453,7 @@ async function submitAnalysis(e) {
     renderChat();
     setTabsEnabled(true);
     selectTab($('tab-insights'));
-    announce(`Analysis ready: ${state.analysis.insights.length} insights.`);
+    announce(`Analysis ready: ${state.analysis.insights.length} insights. Explore the charts, then ask questions in step 3.`, 'success');
   });
 }
 
@@ -490,6 +501,7 @@ async function loadSavedReviews() {
   try {
     const { reviews } = await getJson('/api/reviews');
     $('saved-reviews-empty').hidden = reviews.length > 0;
+    $('saved-reviews-empty').textContent = 'No saved reviews yet.';
     replaceChildren($('saved-reviews-list'), reviews.map((r) => el('li', {},
       el('p', {}, el('strong', {}, r.title), ` · ${r.insightCount} insight(s) · ${r.sourceCount} source(s)`),
       el('p', { class: 'muted' }, [
@@ -501,7 +513,10 @@ async function loadSavedReviews() {
         el('button', { type: 'button', class: 'secondary', onclick: () => openSavedReview(r.id) }, 'Load'),
         el('button', { type: 'button', class: 'link-button', 'aria-label': `Delete ${r.title}`, onclick: () => removeSavedReview(r.id, r.title) }, 'Delete')))));
   } catch (err) {
-    announce(err.message, true);
+    // Show the problem inside the saved-reviews card, not as a page-level error:
+    // analysis still works even when saving is unavailable.
+    $('saved-reviews-empty').hidden = false;
+    $('saved-reviews-empty').textContent = err.message;
   }
 }
 
@@ -520,7 +535,7 @@ async function saveCurrentReview() {
     });
     state.savedReviewId = saved.id;
     await loadSavedReviews();
-    announce(`Saved "${saved.title}" to Cloud Firestore.`);
+    announce(`Saved "${saved.title}".`, 'success');
   });
 }
 
@@ -550,7 +565,7 @@ async function openSavedReview(id) {
     }
     setTabsEnabled(true);
     selectTab($('tab-insights'));
-    announce(`Loaded "${review.title}" from Cloud Firestore.`);
+    announce(`Loaded "${review.title}".`, 'success');
   } catch (err) {
     announce(err.message, true);
   }
@@ -561,7 +576,7 @@ async function removeSavedReview(id, title) {
     await deleteJson(`/api/reviews/${encodeURIComponent(id)}`);
     if (state.savedReviewId === id) state.savedReviewId = null;
     await loadSavedReviews();
-    announce(`Deleted "${title}".`);
+    announce(`Deleted "${title}".`, 'success');
   } catch (err) {
     announce(err.message, true);
   }
@@ -571,6 +586,7 @@ async function removeSavedReview(id, title) {
 
 function init() {
   initTabs();
+  setTabsEnabled(false);
   renderSources();
   checkStatusAndReviews();
 
@@ -606,7 +622,7 @@ function init() {
   }
 
   $('copy-story').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(state.lastStory); announce('Story copied to clipboard.'); }
+    try { await navigator.clipboard.writeText(state.lastStory); announce('Story copied to clipboard.', 'success'); }
     catch { announce('Copy failed. Use Download instead.', true); }
   });
   $('download-story').addEventListener('click', () => downloadText('my-year-in-review.md', state.lastStory));

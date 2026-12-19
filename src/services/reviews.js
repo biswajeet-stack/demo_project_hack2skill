@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import { HttpError } from '../lib/errors.js';
 
 const COLLECTION = 'reviews';
+const FIRESTORE_TIMEOUT_MS = 10_000;
 
 /**
  * Create a Firestore-backed ReviewStore using Firebase Admin SDK.
@@ -47,7 +48,29 @@ export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
     return colPromise;
   }
 
-  return {
+  /**
+   * Run a Firestore operation with a timeout. Bad credentials, a missing
+   * database or a network stall become a clear 503 instead of a hung request
+   * or a crashed process (which the host reports as a bare 502).
+   */
+  async function guard(op, fn) {
+    let timer;
+    try {
+      return await Promise.race([
+        fn(),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${FIRESTORE_TIMEOUT_MS} ms`)), FIRESTORE_TIMEOUT_MS); }),
+      ]);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      colPromise = null; // allow a clean retry after a failed initialisation
+      console.error(`Firestore ${op} failed:`, err?.code ?? '', err?.message ?? err);
+      throw new HttpError(503, 'Saved reviews are unavailable right now. Your analysis still works; try saving again later.');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const store = {
     isConfigured: true,
     async list(ownerUid) {
       if (!ownerUid) return [];
@@ -103,6 +126,14 @@ export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
       await ref.delete();
       return true;
     },
+  };
+
+  return {
+    isConfigured: true,
+    list: (ownerUid) => guard('list', () => store.list(ownerUid)),
+    get: (id) => guard('get', () => store.get(id)),
+    save: (review) => guard('save', () => store.save(review)),
+    remove: (id) => guard('remove', () => store.remove(id)),
   };
 }
 

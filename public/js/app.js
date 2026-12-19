@@ -454,6 +454,12 @@ async function checkStatusAndReviews() {
       getJson('/api/status'),
       getJson('/api/auth/me').catch(() => ({ user: null })),
     ]);
+
+    if (status.authConfigured && !auth?.user) {
+      window.location.replace('/auth.html');
+      return;
+    }
+
     state.firebaseConfigured = Boolean(status.firebaseConfigured);
     $('saved-reviews-section').hidden = !state.firebaseConfigured;
     $('save-review-btn').hidden = !state.firebaseConfigured;
@@ -611,10 +617,7 @@ function init() {
   $('logout-btn').addEventListener('click', async () => {
     try {
       await postJson('/api/auth/logout', {});
-      $('auth-user').hidden = true;
-      $('logout-btn').hidden = true;
-      $('auth-link').hidden = false;
-      announce('Signed out.');
+      window.location.replace('/auth.html');
     } catch (err) {
       announce(err.message, true);
     }

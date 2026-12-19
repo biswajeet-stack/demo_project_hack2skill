@@ -584,17 +584,7 @@ async function checkStatusAndReviews() {
 /** @type {import('./review-store.js').ReviewStore | null} */
 let reviewStore = null;
 
-const STORAGE_NOTES = {
-  server: 'Nothing is stored unless you choose Save; saved reviews are kept in your account and visible only to you.',
-  device: 'Nothing is uploaded for storage: Save keeps the review in this browser, on this device only, under your sign-in.',
-  none: 'Nothing you upload is stored.',
-};
-
-/**
- * Pick where Save writes: Firestore when the server has credentials, otherwise
- * this browser for a signed-in user. The footer says which, so the privacy
- * promise always matches what actually happens.
- */
+/** Pick where Save writes: Firestore when the server has credentials, otherwise this browser for a signed-in user. */
 function setReviewStore(status, user) {
   if (status.firebaseConfigured) reviewStore = createServerReviewStore({ getJson, postJson, deleteJson });
   else if (user?.uid && globalThis.localStorage) reviewStore = createDeviceReviewStore(user.uid);
@@ -603,7 +593,6 @@ function setReviewStore(status, user) {
   $('saved-reviews-section').hidden = !reviewStore;
   $('save-review-btn').hidden = !reviewStore;
   $('saved-reviews-heading').textContent = kind === 'device' ? 'Saved on this device' : 'Your saved reviews';
-  $('storage-note').textContent = STORAGE_NOTES[kind];
 }
 
 async function loadSavedReviews() {

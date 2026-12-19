@@ -19,7 +19,8 @@ export function el(tag, attrs = {}, ...children) {
     else if (value === true) node.setAttribute(key, '');
     else node.setAttribute(key, String(value));
   }
-  for (const child of children.flat()) {
+  // flat(Infinity): callers may pass nested arrays (e.g. sections.map(s => [h4, p])).
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
@@ -28,7 +29,7 @@ export function el(tag, attrs = {}, ...children) {
 
 /** Replace all children of a node. */
 export function replaceChildren(node, ...children) {
-  node.replaceChildren(...children.flat().filter(Boolean));
+  node.replaceChildren(...children.flat(Infinity).filter(Boolean));
 }
 
 /** Trigger a client-side download of text content. */

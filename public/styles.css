@@ -27,7 +27,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 0 1rem; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 1.25rem; }
 h1, h2, h3, h4 { line-height: 1.25; }
 a { color: var(--primary); }
 
@@ -160,21 +160,28 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .evidence-list { padding-left: 1rem; max-height: 60vh; overflow-y: auto; }
 .evidence-meta { font-size: .85rem; color: var(--muted); margin-bottom: 0; }
 
-.dashboard { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-.chart { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem; }
-.chart figcaption { font-weight: 600; margin-bottom: .25rem; }
-.chart-svg { width: 100%; height: auto; }
-.chart-svg .grid { stroke: var(--border); }
-.chart-svg .tick { font-size: 11px; fill: var(--muted); }
+.dashboard { display: grid; gap: 1.25rem; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 1.5rem; }
+.chart { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem 1.25rem .9rem; }
+.chart-wide { grid-column: 1 / -1; }
+.chart figcaption { font-weight: 700; font-size: 1.15rem; margin-bottom: .15rem; }
+.chart-sub { margin: 0 0 .75rem; font-size: .92rem; color: var(--muted); }
+.chart-svg { width: 100%; height: auto; min-height: 220px; display: block; }
+.chart-svg .grid { stroke: var(--border); stroke-dasharray: 4 4; }
+.chart-svg .tick { font-size: 13px; fill: var(--muted); }
+.chart-svg .tick-x { font-weight: 500; }
+.chart-svg .val-label { font-size: 13px; font-weight: 700; fill: var(--text); }
 .chart-svg .bar-a { fill: var(--primary); }
 .chart-svg .bar-b { fill: var(--e2); }
 .chart-svg .bar-c { fill: var(--e4); }
-.chart-svg .line { fill: none; stroke: var(--primary); stroke-width: 2.5; }
-.chart-svg .dot { fill: var(--primary); }
+.chart-svg .area { fill: var(--primary); opacity: .12; }
+.chart-svg .line { fill: none; stroke: var(--primary); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.chart-svg .dot { fill: var(--primary); stroke: var(--surface); stroke-width: 2; }
 .chart-svg .dot-1 { fill: var(--e1); } .chart-svg .dot-2 { fill: var(--e2); }
 .chart-svg .dot-4 { fill: var(--e4); } .chart-svg .dot-5 { fill: var(--e5); }
+.chart-data { margin-top: .6rem; }
 .chart-data summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
-.chart-data table { font-size: .9rem; }
+.chart-data table { font-size: .9rem; margin-top: .4rem; }
+@media (max-width: 820px) { .dashboard { grid-template-columns: 1fr; } .chart-svg { min-height: 180px; } }
 .report-form { max-width: 720px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

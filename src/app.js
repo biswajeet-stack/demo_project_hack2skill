@@ -69,6 +69,20 @@ export function createApp({
   app.use('/api', createApiRouter(createAnalyst({ ai }), reviewStore, { aiConfigured, model, authClient }));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 
+  // Server-side auth gate: redirect unauthenticated visitors straight to /auth.html
+  // before any app HTML is sent (zero flash of the dashboard).
+  const authGate = async (req, res, next) => {
+    if (!authClient?.isConfigured) return next();
+    const match = String(req.headers.cookie ?? '').match(/(?:^|;\s*)yr_token=([^;]+)/);
+    const token = match ? decodeURIComponent(match[1]) : '';
+    const user = token ? await authClient.verifyToken(token) : null;
+    if (!user) return res.redirect(302, '/auth.html');
+    return next();
+  };
+  app.get(['/', '/index.html'], (req, res, next) => {
+    authGate(req, res, next).catch(next);
+  });
+
   app.use(express.static(PUBLIC_DIR, { maxAge: '1h', index: 'index.html' }));
 
   // Central error handler: user-safe messages only, never stack traces.

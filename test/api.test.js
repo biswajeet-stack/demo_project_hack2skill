@@ -109,8 +109,11 @@ test('rejects invalid input with clear 4xx errors', async () => {
   assert.equal((await post('/api/nope', {})).status, 404);
 });
 
-test('serves the app with security headers', async () => {
-  const res = await fetch(`${base}/`);
+test('redirects unauthenticated / to auth.html and serves with security headers', async () => {
+  const redir = await fetch(`${base}/`, { redirect: 'manual' });
+  assert.equal(redir.status, 302);
+  assert.equal(redir.headers.get('location'), '/auth.html');
+  const res = await fetch(`${base}/auth.html`);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal(res.headers.get('x-powered-by'), null);

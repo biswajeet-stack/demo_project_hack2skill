@@ -23,7 +23,7 @@ rules_version = '2';
 // Access Architecture
 // ===============================================================
 //
-// This app ("Year-in-Review Analyst") uses a Node.js + Express backend.
+// This app ("Rearview", Year-in-Review Analyst) uses a Node.js + Express backend.
 // ALL Firestore reads and writes occur strictly server-side through the
 // Firebase Admin SDK in `src/services/reviews.js` (which authenticates via
 // Application Default Credentials and bypasses Security Rules).

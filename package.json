@@ -1,5 +1,5 @@
 {
-  "name": "year-in-review-analyst",
+  "name": "rearview",
   "version": "1.0.0",
   "description": "GenAI (Gemini) assistant that turns a year of notes, calendars and CSVs into evidence-backed insights, a realistic plan, a shareable story, charts, reports and a slide deck.",
   "main": "server.js",

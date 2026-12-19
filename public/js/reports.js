@@ -84,7 +84,7 @@ export function reportHtml(c, title, chartSvgs = []) {
     ${c.plan.quarters.map((q) => `<div class="card"><h3>${e(q.quarter)}: ${e(q.focus)}</h3><ul>${q.commitments.map((x) => `<li><strong>${e(x.action)}</strong> — ${e(x.why)} <span class="meta">(Measure: ${e(x.measure)})</span></li>`).join('')}</ul></div>`).join('')}` : '';
   const story = c.story ? `<h2>${e(c.story.title)}</h2><p class="meta">${e(c.story.subtitle)}</p>${c.story.sections.map((s) => `<h3>${e(s.heading)}</h3><p>${e(s.body)}</p>`).join('')}<p><em>${e(c.story.closing)}</em></p>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${REPORT_CSS}</style></head><body>
-<h1>${e(title)}</h1><p class="meta">Generated ${e(new Date().toISOString().slice(0, 10))} by Year-in-Review Analyst (Gemini). Every insight is backed by cited records in the app.</p>
+<h1>${e(title)}</h1><p class="meta">Generated ${e(new Date().toISOString().slice(0, 10))} by Rearview (Gemini). Every insight is backed by cited records in the app.</p>
 <h2>Executive summary</h2><p>${e(c.summary)}</p>
 <div class="stats">${stat('entries analysed', c.stats.entries)}${stat('sources', c.stats.sources)}${stat('months covered', c.stats.months)}${c.stats.lowest ? stat('most draining month', c.stats.lowest.month) : ''}${c.stats.highest ? stat('most energising month', c.stats.highest.month) : ''}</div>
 ${chartSvgs.length ? `<h2>The year in charts</h2><div class="charts">${chartSvgs.join('')}</div>` : ''}

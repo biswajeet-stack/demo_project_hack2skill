@@ -46,7 +46,7 @@ const app = createApp({
 });
 
 const server = app.listen(config.port, () => {
-  console.log(`Year-in-Review Analyst listening on :${config.port} (model ${config.model})`);
+  console.log(`Rearview listening on :${config.port} (model ${config.model})`);
 });
 
 // Cloud Run / Render send SIGTERM before stopping an instance.

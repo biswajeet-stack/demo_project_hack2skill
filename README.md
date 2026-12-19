@@ -1,4 +1,6 @@
-# Year-in-Review Analyst
+# Rearview
+
+**Your year, honestly: every insight backed by evidence.**
 
 A GenAI assistant that turns a person's or team's year into **honest, evidence-backed reflection**. Upload journal notes, calendar exports, expense/activity CSVs, project logs or retrospectives, and Google **Gemini** finds the patterns, turning points and blind spots. Every insight is tied to specific records, and the app says plainly when the evidence is thin.
 

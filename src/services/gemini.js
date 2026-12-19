@@ -18,9 +18,11 @@ export function createGeminiClient(config) {
     ? new GoogleGenAI({ vertexai: true, project: config.project, location: config.location, httpOptions: { timeout: config.timeoutMs } })
     : new GoogleGenAI({ apiKey: config.apiKey, httpOptions: { timeout: config.timeoutMs } });
 
-  async function callOnce({ system, prompt, schema, temperature }) {
+  const fallbackModels = ['gemini-3.1-flash-lite'].filter((m) => m !== config.model);
+
+  async function callOnce({ system, prompt, schema, temperature, model }) {
     const response = await sdk.models.generateContent({
-      model: config.model,
+      model,
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       config: {
         systemInstruction: system,
@@ -35,19 +37,20 @@ export function createGeminiClient(config) {
 
   return {
     async generateJson({ system, prompt, schema, temperature = 0.4 }) {
-      // One retry covers the occasional truncated or malformed JSON response.
-      for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const candidates = [config.model, ...fallbackModels];
+      for (const model of candidates) {
         try {
-          return await callOnce({ system, prompt, schema, temperature });
+          return await callOnce({ system, prompt, schema, temperature, model });
         } catch (err) {
           const retryable = err instanceof SyntaxError || err?.status === 429 || err?.status >= 500;
-          if (attempt === 2 || !retryable) {
-            console.error('Gemini call failed:', err?.status ?? '', err?.message);
+          if (!retryable) {
+            console.error('Gemini call failed:', model, err?.status ?? '', err?.message);
             throw new HttpError(502, 'The AI service could not complete this request. Please try again.');
           }
+          console.warn('Gemini retrying with fallback after:', model, err?.status ?? err?.message);
         }
       }
-      throw new HttpError(502, 'The AI service could not complete this request.');
+      throw new HttpError(502, 'The AI service could not complete this request. Please try again.');
     },
   };
 }

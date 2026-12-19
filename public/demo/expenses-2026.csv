@@ -1,38 +1,7 @@
 date,description,category,amount,duration_minutes
-2026-01-05,AWS & Vercel SaaS hosting,Infrastructure,840,0
-2026-01-12,LinkedIn Ads outbound test,Marketing,3200,0
-2026-01-18,Google Search Ads (high intent),Marketing,2800,0
-2026-01-25,Analytics & CRM stack (HubSpot/Mixpanel),Software,690,0
-2026-02-05,AWS & Vercel SaaS hosting,Infrastructure,890,0
-2026-02-12,LinkedIn Ads retargeting,Marketing,3600,0
-2026-02-20,Freelance tracking engineer (unbilled fix),Contractors,1400,0
-2026-03-05,AWS & Vercel SaaS hosting,Infrastructure,960,0
-2026-03-11,Google Search Ads (pushed despite rising CAC),Marketing,4900,0
-2026-03-18,Video ad creative rush production,Marketing,2600,0
-2026-03-26,Enterprise proposal design contractor,Contractors,1800,0
-2026-04-05,AWS & Vercel SaaS hosting,Infrastructure,940,0
-2026-04-12,LinkedIn Ads (paused low-ROAS sets),Marketing,2400,0
-2026-04-24,Team Q2 reset offsite & lunch,Team,1150,0
-2026-05-05,AWS & Vercel SaaS hosting,Infrastructure,980,0
+2026-01-12,LinkedIn & Search Ads,Marketing,4200,0
+2026-03-11,Google Ads (high CAC push),Marketing,4900,0
 2026-05-15,RevOps automation contractor,Contractors,2900,0
-2026-05-22,Google Search Ads (optimized keywords),Marketing,2300,0
-2026-06-05,AWS & Vercel SaaS hosting,Infrastructure,1020,0
-2026-06-14,Content & SEO writer retainer,Marketing,1900,0
-2026-06-21,Analytics & CRM stack,Software,720,0
-2026-07-05,AWS & Vercel SaaS hosting,Infrastructure,1080,0
-2026-07-16,Co-hosted webinar platform & promo,Marketing,1250,0
-2026-07-24,Self-serve audit tool UI design,Contractors,1600,0
-2026-08-05,AWS & Vercel SaaS hosting,Infrastructure,1140,0
-2026-08-12,On-call monitoring & incident tooling,Software,480,0
-2026-08-22,Google Search Ads (brand + high-intent only),Marketing,2100,0
-2026-09-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1520,0
-2026-09-14,Partner referral enablement kit,Marketing,850,0
-2026-09-26,B2B SaaS founder conference travel,Events,2200,0
-2026-10-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1640,0
+2026-07-16,Partner webinar promo,Marketing,1250,0
+2026-09-05,Cloud hosting + AI API,Infrastructure,1520,0
 2026-10-15,Q4 LinkedIn ABM campaign,Marketing,3100,0
-2026-10-28,Annual contract legal review,Operations,950,0
-2026-11-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1710,0
-2026-11-12,Black Friday creative sprint assets,Marketing,1800,0
-2026-11-28,Team appreciation & Q4 bonus pool,Team,2500,0
-2026-12-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1760,0
-2026-12-10,Annual SaaS tooling renewals,Software,1450,0

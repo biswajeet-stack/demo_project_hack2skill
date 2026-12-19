@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Turn your journal, calendar, expenses and project logs into an honest, evidence-backed year in review, a realistic plan, and a shareable story. Powered by Gemini.">
+  <meta name="color-scheme" content="light dark">
+  <title>Year-in-Review Analyst</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <h1>Year-in-Review Analyst</h1>
+      <p class="tagline">Honest, evidence-backed reflection on your year, powered by Gemini. Every insight links to the records behind it.</p>
+    </div>
+  </header>
+
+  <nav class="wrap" aria-label="Steps">
+    <div class="tabs" role="tablist" aria-label="Year-in-review steps">
+      <button class="tab" role="tab" id="tab-data" aria-controls="panel-data" aria-selected="true">1. Your data</button>
+      <button class="tab" role="tab" id="tab-insights" aria-controls="panel-insights" aria-selected="false" tabindex="-1" aria-disabled="true">2. Insights</button>
+      <button class="tab" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="false" tabindex="-1" aria-disabled="true">3. Ask &amp; challenge</button>
+      <button class="tab" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" tabindex="-1" aria-disabled="true">4. Plan ahead</button>
+      <button class="tab" role="tab" id="tab-story" aria-controls="panel-story" aria-selected="false" tabindex="-1" aria-disabled="true">5. Share story</button>
+      <button class="tab" role="tab" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1" aria-disabled="true">6. Report &amp; deck</button>
+    </div>
+  </nav>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <!-- 1. DATA -->
+    <section id="panel-data" class="panel" role="tabpanel" aria-labelledby="tab-data">
+      <h2>Bring your year</h2>
+      <p>Add journal notes, calendar exports (.ics), expense or activity CSVs, project logs or retrospectives. Files are parsed <strong>in your browser</strong>; only the extracted text is sent for analysis, and nothing is stored on the server.</p>
+
+      <div class="input-grid">
+        <div class="card">
+          <h3>Upload files</h3>
+          <label class="dropzone" for="file-input">
+            <span>Drop files here or <span class="link-like">browse</span></span>
+            <span class="hint">.md, .txt, .csv, .ics (up to 2 MB each)</span>
+          </label>
+          <input id="file-input" class="visually-hidden" type="file" multiple accept=".md,.markdown,.txt,.csv,.ics,text/plain,text/csv,text/calendar">
+        </div>
+
+        <div class="card">
+          <h3>Paste notes</h3>
+          <form id="paste-form">
+            <label for="paste-name">Name</label>
+            <input id="paste-name" type="text" maxlength="80" placeholder="e.g. Team retro notes" autocomplete="off">
+            <label for="paste-text">Notes (start entries with a date, e.g. "2026-03-14")</label>
+            <textarea id="paste-text" rows="4" required></textarea>
+            <button type="submit" class="secondary">Add notes</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>No data handy?</h3>
+          <p>Load a realistic sample year (journal, calendar, expenses, gym log, project log, retro) to try every feature.</p>
+          <button id="demo-btn" type="button" class="secondary">Load demo year</button>
+        </div>
+      </div>
+
+      <h3 id="sources-heading">Your sources</h3>
+      <p id="sources-empty" class="muted">No sources yet.</p>
+      <div class="table-scroll">
+        <table id="sources-table" aria-labelledby="sources-heading" hidden>
+          <thead>
+            <tr><th scope="col">Source</th><th scope="col">Type</th><th scope="col">Records</th><th scope="col">Dates</th><th scope="col">Private</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody id="sources-body"></tbody>
+        </table>
+      </div>
+
+      <form id="analyze-form" class="analyze-form">
+        <label for="focus">Anything you especially want to understand? (optional)</label>
+        <input id="focus" type="text" maxlength="300" placeholder="e.g. Why did I feel so tired in the second half?">
+        <button id="analyze-btn" type="submit" class="primary" disabled>Analyse my year</button>
+      </form>
+    </section>
+
+    <!-- 2. INSIGHTS -->
+    <section id="panel-insights" class="panel" role="tabpanel" aria-labelledby="tab-insights" hidden>
+      <h2>What your year shows</h2>
+      <p id="summary" class="lead"></p>
+      <p id="coverage-note" class="note"></p>
+
+      <h3>Your year in charts</h3>
+      <div id="dashboard" class="dashboard"></div>
+
+      <h3>Energy by month</h3>
+      <p class="muted">1 = draining, 5 = energising. Select a month to see the evidence.</p>
+      <ol id="months" class="months"></ol>
+
+      <h3>Insights</h3>
+      <div class="filters" role="group" aria-label="Filter insights">
+        <button type="button" class="chip-toggle" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="chip-toggle" data-filter="pattern" aria-pressed="false">Patterns</button>
+        <button type="button" class="chip-toggle" data-filter="turning_point" aria-pressed="false">Turning points</button>
+        <button type="button" class="chip-toggle" data-filter="blind_spot" aria-pressed="false">Blind spots</button>
+      </div>
+      <div id="insights" class="cards"></div>
+
+      <h3>Where the evidence is thin</h3>
+      <ul id="gaps" class="gaps"></ul>
+    </section>
+
+    <!-- 3. ASK -->
+    <section id="panel-ask" class="panel" role="tabpanel" aria-labelledby="tab-ask" hidden>
+      <h2>Ask anything about your year</h2>
+      <p>Answers cite the records they rely on. To dispute an insight, use <strong>Challenge</strong> on its card in step 2.</p>
+      <div id="chat-log" class="chat" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <div id="suggestions" class="suggestions" role="group" aria-label="Suggested questions"></div>
+      <form id="ask-form" class="ask-form">
+        <label for="question">Your question</label>
+        <textarea id="question" rows="2" maxlength="1000" required placeholder="Which months drained me most, and why?"></textarea>
+        <button type="submit" class="primary">Ask</button>
+      </form>
+    </section>
+
+    <!-- 4. PLAN -->
+    <section id="panel-plan" class="panel" role="tabpanel" aria-labelledby="tab-plan" hidden>
+      <h2>A realistic plan for the year ahead</h2>
+      <form id="plan-form">
+        <label for="goals">Your goals for next year (optional)</label>
+        <textarea id="goals" rows="3" maxlength="2000" placeholder="e.g. Run a half marathon, lead a bigger team, save more"></textarea>
+        <button type="submit" class="primary">Build my plan</button>
+      </form>
+      <div id="plan-output"></div>
+    </section>
+
+    <!-- 5. STORY -->
+    <section id="panel-story" class="panel" role="tabpanel" aria-labelledby="tab-story" hidden>
+      <h2>Your shareable year-in-review story</h2>
+      <p>Sources and insights you marked <strong>private</strong> are removed <em>before</em> anything is sent to Gemini, and the terms you list below are redacted.</p>
+      <form id="story-form" class="story-form">
+        <div>
+          <label for="tone">Tone</label>
+          <select id="tone">
+            <option value="reflective">Reflective</option>
+            <option value="upbeat">Upbeat</option>
+            <option value="professional">Professional (LinkedIn-ready)</option>
+            <option value="candid">Candid</option>
+          </select>
+        </div>
+        <div>
+          <label for="private-terms">Words to redact (comma separated)</label>
+          <input id="private-terms" type="text" maxlength="600" placeholder="e.g. client names, family names" autocomplete="off">
+        </div>
+        <button type="submit" class="primary">Write my story</button>
+      </form>
+      <p id="story-excluded" class="note" hidden></p>
+      <article id="story-output" class="story" aria-live="polite"></article>
+      <div id="story-actions" class="actions" hidden>
+        <button id="copy-story" type="button" class="secondary">Copy text</button>
+        <button id="download-story" type="button" class="secondary">Download (.md)</button>
+      </div>
+    </section>
+    <!-- 6. REPORT & DECK -->
+    <section id="panel-report" class="panel" role="tabpanel" aria-labelledby="tab-report" hidden>
+      <h2>Report &amp; deck builder</h2>
+      <p>Turn your findings into files you can send or present: an executive report (print it to PDF) and a slide deck with charts, insights and next year's plan. Build the plan (step 4) and story (step 5) first to include them.</p>
+      <form id="report-form" class="report-form">
+        <label for="report-title">Title</label>
+        <input id="report-title" type="text" maxlength="120" value="My 2026 Year in Review">
+        <div class="inline-check">
+          <input id="report-shareable" type="checkbox" checked>
+          <label for="report-shareable">Shareable version: leave out private insights and anything based on private sources</label>
+        </div>
+        <div class="actions">
+          <button type="button" id="build-report" class="primary">Download report (HTML / PDF)</button>
+          <button type="button" id="build-deck" class="primary">Download slide deck</button>
+          <button type="button" id="build-md" class="secondary">Download report (.md)</button>
+        </div>
+      </form>
+      <p id="report-status" class="note" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="evidence-dialog" aria-labelledby="evidence-title">
+    <h2 id="evidence-title">Evidence</h2>
+    <ul id="evidence-list" class="evidence-list"></ul>
+    <form method="dialog"><button class="secondary">Close</button></form>
+  </dialog>
+
+  <dialog id="challenge-dialog" aria-labelledby="challenge-title">
+    <h2 id="challenge-title">Challenge this insight</h2>
+    <p id="challenge-insight" class="muted"></p>
+    <form id="challenge-form">
+      <label for="objection">What's wrong or missing? Add context the data doesn't show.</label>
+      <textarea id="objection" rows="4" maxlength="1500" required></textarea>
+      <div class="actions">
+        <button type="submit" class="primary">Send challenge</button>
+        <button type="button" id="challenge-cancel" class="secondary">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer class="site-footer wrap">
+    <p>Your data stays yours: parsed in the browser, analysed per request, never stored. Built with Google Gemini.</p>
+  </footer>
+</body>
+</html>

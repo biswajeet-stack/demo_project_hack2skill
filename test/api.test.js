@@ -1,0 +1,109 @@
+/**
+ * End-to-end tests of the HTTP API with a fake model, so they run offline
+ * and deterministically.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/app.js';
+
+const calls = [];
+const fakeAi = {
+  async generateJson({ prompt }) {
+    calls.push(prompt);
+    if (prompt.includes('Analyse this year')) {
+      return {
+        summary: 'A year of two halves.',
+        insights: [
+          { kind: 'pattern', title: 'Crunch', detail: 'd', period: 'Mar', evidence: ['E1', 'E404'], confidence: 'high', evidenceNote: '' },
+          { kind: 'blind_spot', title: 'Invented', detail: 'd', period: 'Jun', evidence: ['E999'], confidence: 'high', evidenceNote: '' },
+        ],
+        months: [{ month: '2026-03', energy: 9, label: 'Crunch', evidence: ['E1'] }, { month: 'bad', energy: 1, label: '', evidence: [] }],
+        gaps: ['No data for February.'],
+      };
+    }
+    if (prompt.includes('User question')) return { answer: 'March [E1] and [E77].', evidence: ['E1'], confidence: 'medium', evidenceNote: '', followUps: ['Why?'] };
+    if (prompt.includes('insight_under_challenge')) return { verdict: 'revised', response: 'Fair point.', insight: { title: 'New', detail: 'd', period: 'Mar', evidence: ['E1'], confidence: 'medium', evidenceNote: '' } };
+    if (prompt.includes('realistic plan')) return { headline: 'Fewer heroics', capacityNote: 'One big push', quarters: [{ quarter: 'Q1', focus: 'Rest', commitments: [{ action: 'a', why: 'w', measure: 'm', basedOn: ['I1', 'I9'], evidence: ['E1', 'E5'] }] }], stopDoing: [], risks: [] };
+    if (prompt.includes('shareable year-in-review')) return { title: 'My year with Meera', subtitle: 's', sections: [{ heading: 'h', body: 'Launch [E1] went well.' }], closing: 'c' };
+    throw new Error('unexpected prompt');
+  },
+};
+
+const records = [
+  { id: 'E1', source: 'journal.md', type: 'journal', date: '2026-03-08', text: 'Working Saturdays, exhausted.', private: false },
+  { id: 'E2', source: 'family.md', type: 'journal', date: '2026-03-15', text: 'SECRET family hospital visit', private: true },
+];
+
+let server;
+let base;
+before(async () => {
+  server = createApp({ ai: fakeAi, rateLimitPerMinute: 1000 }).listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+test('analyze verifies citations, clamps scores and drops malformed months', async () => {
+  const res = await post('/api/analyze', { records });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body.insights[0].evidence, ['E1']);
+  assert.equal(body.insights[0].id, 'I1');
+  assert.equal(body.insights[1].unsupported, true);
+  assert.equal(body.insights[1].confidence, 'low');
+  assert.deepEqual(body.months, [{ month: '2026-03', energy: 5, label: 'Crunch', evidence: ['E1'] }]);
+});
+
+test('ask replaces invented inline citations', async () => {
+  const body = await (await post('/api/ask', { records, question: 'Which months drained me?' })).json();
+  assert.equal(body.answer, 'March [E1] and [?].');
+});
+
+test('challenge returns a revised insight keeping its id', async () => {
+  const body = await (await post('/api/challenge', { records, insight: { id: 'I1', kind: 'pattern', title: 'Crunch', evidence: ['E1'] }, objection: 'I chose that.' })).json();
+  assert.equal(body.verdict, 'revised');
+  assert.equal(body.insight.id, 'I1');
+  assert.equal(body.insight.title, 'New');
+});
+
+test('plan filters unknown insight and evidence ids', async () => {
+  const body = await (await post('/api/plan', { records, insights: [{ id: 'I1', title: 'Crunch', evidence: ['E1'] }] })).json();
+  assert.deepEqual(body.quarters[0].commitments[0].basedOn, ['I1']);
+  assert.deepEqual(body.quarters[0].commitments[0].evidence, ['E1']);
+});
+
+test('story never sends private records to the model and redacts terms', async () => {
+  calls.length = 0;
+  const res = await post('/api/story', {
+    records,
+    insights: [{ id: 'I1', title: 'Family stress', evidence: ['E2'] }, { id: 'I2', title: 'Crunch', evidence: ['E1'] }],
+    tone: 'upbeat',
+    privateTerms: ['Meera'],
+  });
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 1);
+  assert.ok(!calls[0].includes('SECRET'), 'private record leaked into prompt');
+  assert.ok(!calls[0].includes('Family stress'), 'insight citing private evidence leaked into prompt');
+  assert.equal(body.story.title, 'My year with [private]');
+  assert.equal(body.story.sections[0].body, 'Launch went well.');
+  assert.deepEqual(body.excluded, { records: 1, insights: 1 });
+});
+
+test('rejects invalid input with clear 4xx errors', async () => {
+  assert.equal((await post('/api/analyze', { records: [] })).status, 400);
+  assert.equal((await post('/api/ask', { records })).status, 400);
+  const bad = await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad' });
+  assert.equal(bad.status, 400);
+  assert.equal((await post('/api/nope', {})).status, 404);
+});
+
+test('serves the app with security headers', async () => {
+  const res = await fetch(`${base}/`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(res.headers.get('x-powered-by'), null);
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
+});

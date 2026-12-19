@@ -1,0 +1,68 @@
+/**
+ * Express app factory. Dependencies are injected so tests can run the full
+ * HTTP stack against a fake model.
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import helmet from 'helmet';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
+import { createApiRouter } from './routes/api.js';
+import { createAnalyst } from './services/analyst.js';
+import { HttpError } from './lib/errors.js';
+
+const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+/**
+ * @param {{ai: import('./services/gemini.js').AiClient, rateLimitPerMinute?: number}} deps
+ */
+export function createApp({ ai, rateLimitPerMinute = 30 }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1); // Cloud Run sits behind one proxy hop.
+
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  }));
+  app.use(compression());
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+
+  app.use('/api', rateLimit({
+    windowMs: 60_000,
+    limit: rateLimitPerMinute,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please wait a minute and try again.' },
+  }));
+  app.use('/api', createApiRouter(createAnalyst({ ai })));
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
+
+  app.use(express.static(PUBLIC_DIR, { maxAge: '1h', index: 'index.html' }));
+
+  // Central error handler: user-safe messages only, never stack traces.
+  app.use((err, _req, res, _next) => {
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Upload is too large (max 2 MB of parsed data).' });
+    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Request body is not valid JSON.' });
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    console.error('Unexpected error:', err);
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  });
+
+  return app;
+}

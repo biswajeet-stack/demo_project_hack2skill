@@ -1,0 +1,31 @@
+{
+  "name": "year-in-review-analyst",
+  "version": "1.0.0",
+  "description": "GenAI (Gemini) assistant that turns a year of notes, calendars and CSVs into evidence-backed insights, a realistic plan, a shareable story, charts, reports and a slide deck.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js",
+    "lint": "eslint .",
+    "check": "npm run lint && npm test"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "compression": "^1.8.2",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -8,7 +8,6 @@ import {
   LIMITS, cleanString, validateHistory, validateInsights, validateRecords, validateTerms,
 } from '../lib/validate.js';
 import { DatasetStore } from '../lib/datasets.js';
-import { lensOrDefault } from '../../public/js/lenses.js';
 
 const REVIEW_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -90,7 +89,6 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
     }
     return validateRecords(body?.records);
   }
-  const lensFrom = (body) => lensOrDefault(typeof body?.lens === 'string' ? body.lens : '');
 
   /** Resolve the signed-in user from the HttpOnly cookie, or throw 401/503. */
   async function requireUser(req) {
@@ -229,13 +227,13 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
     const records = recordsFor(req.body);
     const focus = cleanString(req.body?.focus, 'focus', { max: LIMITS.maxQuestion });
     const memory = cleanString(req.body?.memory, 'memory', { max: LIMITS.maxMemory });
-    return analyst.analyze(records, focus, { lens: lensFrom(req.body), memory });
+    return analyst.analyze(records, focus, { memory });
   }));
 
   router.post('/ask', handle(async (req) => {
     const records = recordsFor(req.body);
     const question = cleanString(req.body?.question, 'question', { max: LIMITS.maxQuestion, required: true });
-    return analyst.ask(records, validateInsights(req.body?.insights), validateHistory(req.body?.history), question, lensFrom(req.body));
+    return analyst.ask(records, validateInsights(req.body?.insights), validateHistory(req.body?.history), question);
   }));
 
   router.post('/challenge', handle(async (req) => {
@@ -249,13 +247,13 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
   router.post('/plan', handle(async (req) => {
     const records = recordsFor(req.body);
     const goals = cleanString(req.body?.goals, 'goals', { max: LIMITS.maxGoals });
-    return analyst.plan(records, validateInsights(req.body?.insights), goals, lensFrom(req.body));
+    return analyst.plan(records, validateInsights(req.body?.insights), goals);
   }));
 
   router.post('/story', handle(async (req) => {
     const records = recordsFor(req.body);
     const tone = cleanString(req.body?.tone, 'tone', { max: 20 });
-    return analyst.story(records, validateInsights(req.body?.insights), tone, validateTerms(req.body?.privateTerms), lensFrom(req.body));
+    return analyst.story(records, validateInsights(req.body?.insights), tone, validateTerms(req.body?.privateTerms));
   }));
 
   return router;

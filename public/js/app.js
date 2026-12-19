@@ -9,7 +9,6 @@ import { buildDashboard } from './charts.js';
 import { createChat } from './chat.js';
 import { createUploader } from './upload.js';
 import { createRewindPlayer } from './rewind-player.js';
-import { LENSES, DEFAULT_LENS } from './lenses.js';
 // reports.js and rewind.js are loaded on demand (dynamic import) the first time
 // someone exports or plays the Rewind, so the initial page load stays small.
 
@@ -22,6 +21,12 @@ const DEMO_FILES = [
   { name: 'gym-activity.csv' },
   { name: 'project-log.md' },
   { name: 'q2-retro.md' },
+];
+const SUGGESTED_QUESTIONS = [
+  'Which months drained me most, and why?',
+  'What was the biggest turning point of my year?',
+  'What did I say mattered but never made time for?',
+  'Draft a short LinkedIn post about my year',
 ];
 const KIND_LABEL = { pattern: 'Pattern', turning_point: 'Turning point', blind_spot: 'Blind spot' };
 
@@ -37,7 +42,6 @@ const state = {
   plan: null,
   challengeTarget: null,
   chatPending: false,
-  lens: DEFAULT_LENS,
   demoFocus: '',
   savedReviewId: null,
   firebaseConfigured: false,
@@ -308,30 +312,12 @@ function renderMemoryCheck(mc) {
     mc.evidence?.length ? el('div', { class: 'insight-evidence' }, el('span', { class: 'muted' }, 'Evidence: '), evidenceChips(mc.evidence)) : null);
 }
 
-/* ---------- lenses (from the user research: each team reads its year differently) ---------- */
-
-function renderLenses() {
-  replaceChildren($('lens-options'), Object.entries(LENSES).map(([id, lens]) => el('label', { class: 'lens-option' },
-    el('input', { type: 'radio', name: 'lens', value: id, checked: state.lens === id, onchange: () => setLens(id) }),
-    el('span', { class: 'lens-text' }, el('strong', {}, lens.label), el('small', {}, lens.blurb)))));
-}
-
-function setLens(id) {
-  state.lens = id;
-  if (state.analysis) {
-    invalidateResults();
-    announce(`Lens changed to ${LENSES[id].label}. Press "Analyse my year" to read your data through it.`);
-  }
-  chat.render();
-}
-
 function renderAnalysis() {
   const a = state.analysis;
   renderMemoryCheck(a.memoryCheck);
   $('summary').textContent = a.summary;
   const c = a.coverage;
   $('coverage-note').textContent = [
-    `Lens: ${LENSES[a.lens]?.label ?? LENSES[DEFAULT_LENS].label}.`,
     `Based on ${c.totalRecords} entries from ${c.sources.length} of your files.`,
     c.emptyMonths.length ? `No data for ${c.emptyMonths.map(formatMonth).join(', ')}.` : '',
     c.undated ? `${c.undated} entries had no date.` : '',
@@ -411,9 +397,9 @@ async function submitChallenge(e) {
 
 const chat = createChat({
   state,
-  ask: (body) => data.post('/api/ask', { ...body, lens: state.lens }),
+  ask: (body) => data.post('/api/ask', body),
   insights: insightsForApi,
-  questions: () => LENSES[state.lens].questions,
+  questions: () => SUGGESTED_QUESTIONS,
   announce,
   evidenceChips,
 });
@@ -454,7 +440,7 @@ function renderPlan(plan) {
 async function submitPlan(e) {
   e.preventDefault();
   await withBusy(e.submitter, 'Building your plan…', async () => {
-    const plan = await data.post('/api/plan', { insights: insightsForApi(), goals: $('goals').value, lens: state.lens });
+    const plan = await data.post('/api/plan', { insights: insightsForApi(), goals: $('goals').value });
     state.plan = plan;
     renderPlan(plan);
     announce('Plan ready.', 'success');
@@ -472,7 +458,7 @@ async function submitStory(e) {
   const privateTerms = $('private-terms').value.split(',').map((t) => t.trim()).filter(Boolean);
   await withBusy(e.submitter, 'Writing your story…', async () => {
     const { story, excluded } = await data.post('/api/story', {
-      insights: insightsForApi(), tone: $('tone').value, privateTerms, lens: state.lens,
+      insights: insightsForApi(), tone: $('tone').value, privateTerms,
     });
     state.lastStory = storyToMarkdown(story);
     state.story = story;
@@ -536,7 +522,7 @@ const rewindPlayer = createRewindPlayer({
 async function submitAnalysis(e) {
   e.preventDefault();
   await withBusy($('analyze-btn'), 'Analysing your year…', async () => {
-    state.analysis = await data.post('/api/analyze', { focus: $('focus').value, memory: $('memory').value, lens: state.lens });
+    state.analysis = await data.post('/api/analyze', { focus: $('focus').value, memory: $('memory').value });
     chat.reset();
     renderAnalysis();
     chat.render();
@@ -635,8 +621,6 @@ async function openSavedReview(id) {
     state.sources = Array.isArray(review.sources) ? review.sources : [];
     state.nextId = allRecords().length + 1;
     state.analysis = review.analysis;
-    state.lens = LENSES[review.analysis?.lens] ? review.analysis.lens : DEFAULT_LENS;
-    renderLenses();
     state.plan = review.plan ?? null;
     state.story = review.story ?? null;
     state.chat = Array.isArray(review.chat) ? review.chat : [];
@@ -678,7 +662,6 @@ async function removeSavedReview(id, title) {
 function init() {
   initTabs();
   setTabsEnabled(false);
-  renderLenses();
   rewindPlayer.init();
   chat.init();
   renderSources();

@@ -1,11 +1,10 @@
 /**
  * Efficiency (register data once, reuse by id) and research-driven features
- * (lenses, memory vs data, carry-overs) through the real HTTP API.
+ * (memory vs data, carry-overs) through the real HTTP API.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
-import { LENS_IDS, LENSES, lensOrDefault } from '../public/js/lenses.js';
 
 const prompts = [];
 const fakeAi = {
@@ -55,25 +54,17 @@ test('records are registered once and reused by id', async () => {
   assert.equal((await post('/api/ask', { datasetId: 'not-an-id', question: 'x' })).status, 409);
 });
 
-test('the chosen lens shapes the prompts; unknown lenses fall back to personal', async () => {
+test('analysis and plan prompts flag recurring, unresolved items', async () => {
   prompts.length = 0;
-  await post('/api/analyze', { records, lens: 'engineering' });
-  assert.match(prompts.at(-1), /Lens: Engineering \/ IT/);
-  assert.match(prompts.at(-1), /retro actions that keep carrying over/);
+  await post('/api/analyze', { records });
   assert.match(prompts.at(-1), /recur without being resolved/);
-
-  await post('/api/plan', { records, lens: 'sales' });
-  assert.match(prompts.at(-1), /Lens: Sales/);
+  assert.doesNotMatch(prompts.at(-1), /Lens:/);
+  await post('/api/plan', { records });
   assert.match(prompts.at(-1), /Carry-overs first/);
-
-  await post('/api/analyze', { records, lens: 'nonsense' });
-  assert.match(prompts.at(-1), /Lens: Personal/);
-  assert.equal(lensOrDefault('people'), 'people');
-  assert.ok(LENS_IDS.every((id) => LENSES[id].questions.length === 4));
 });
 
 test('memory vs data is only produced when asked, and its citations are verified', async () => {
-  const without = await (await post('/api/analyze', { records, lens: 'personal' })).json();
+  const without = await (await post('/api/analyze', { records })).json();
   assert.equal(without.memoryCheck, null);
 
   prompts.length = 0;
@@ -91,14 +82,13 @@ test('challenge, plan and story work through a dataset id, and privacy still hol
 
   const challenge = await post('/api/challenge', { datasetId, insight: { id: 'I1', kind: 'pattern', title: 'Crunch', evidence: ['E1'] }, objection: 'I chose that.' });
   assert.equal(challenge.status, 200);
-  const plan = await post('/api/plan', { datasetId, insights: [{ id: 'I1', title: 'Crunch', evidence: ['E1'] }], lens: 'people' });
+  const plan = await post('/api/plan', { datasetId, insights: [{ id: 'I1', title: 'Crunch', evidence: ['E1'] }] });
   assert.equal(plan.status, 200);
 
   prompts.length = 0;
-  const story = await post('/api/story', { datasetId, insights: [{ id: 'I9', title: 'Family', evidence: ['E3'] }], tone: 'upbeat', lens: 'leadership' });
+  const story = await post('/api/story', { datasetId, insights: [{ id: 'I9', title: 'Family', evidence: ['E3'] }], tone: 'upbeat' });
   assert.equal(story.status, 200);
   assert.ok(!prompts.at(-1).includes('SECRET'), 'private record must never reach the model');
-  assert.match(prompts.at(-1), /Audience: the leadership team and the board/);
   assert.deepEqual((await story.json()).excluded, { records: 1, insights: 1 });
 
   // Changing a private flag is a different dataset (different id), so it can't be served stale data.

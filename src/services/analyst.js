@@ -8,7 +8,6 @@ import { LruCache, cacheKey } from '../lib/cache.js';
 import { buildContext, filterPrivate, redact, verifyCitations } from '../lib/evidence.js';
 import * as prompts from './prompts.js';
 import * as schemas from './schemas.js';
-import { LENSES, lensOrDefault } from '../../public/js/lenses.js';
 
 export const STORY_TONES = Object.freeze(['reflective', 'upbeat', 'professional', 'candid']);
 const MONTH_PATTERN = /^\d{4}-\d{2}$/;
@@ -48,14 +47,12 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
     return value;
   }
 
-  const lensOf = (id) => LENSES[lensOrDefault(id)];
-
-  async function analyze(records, focus = '', { lens, memory = '' } = {}) {
-    return cached('analyze', { records, focus, lens: lensOrDefault(lens), memory }, async () => {
+  async function analyze(records, focus = '', { memory = '' } = {}) {
+    return cached('analyze', { records, focus, memory }, async () => {
       const context = contextOf(records);
       const raw = await ai.generateJson({
         system: prompts.BASE_SYSTEM,
-        prompt: prompts.analysisPrompt(context, focus, lensOf(lens), memory),
+        prompt: prompts.analysisPrompt(context, focus, memory),
         schema: schemas.analysisSchema,
       });
       const known = idsOf(records);
@@ -78,7 +75,6 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
         insights,
         months,
         gaps: Array.isArray(raw.gaps) ? raw.gaps.map(String) : [],
-        lens: lensOrDefault(lens),
         memoryCheck: memory && raw.memoryCheck ? {
           ...verifyCitations(raw.memoryCheck, known),
           verdict: ['matches', 'partly', 'differs', 'cannot_tell'].includes(raw.memoryCheck.verdict) ? raw.memoryCheck.verdict : 'cannot_tell',
@@ -97,11 +93,11 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
     });
   }
 
-  async function ask(records, insights, history, question, lens) {
-    return cached('ask', { records, insights, history, question, lens: lensOrDefault(lens) }, async () => {
+  async function ask(records, insights, history, question) {
+    return cached('ask', { records, insights, history, question }, async () => {
       const raw = await ai.generateJson({
         system: prompts.BASE_SYSTEM,
-        prompt: prompts.askPrompt(contextOf(records), insights, history, question, lensOf(lens)),
+        prompt: prompts.askPrompt(contextOf(records), insights, history, question),
         schema: schemas.answerSchema,
         temperature: 0.3,
       });
@@ -142,11 +138,11 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
     });
   }
 
-  async function plan(records, insights, goals, lens) {
-    return cached('plan', { records, insights, goals, lens: lensOrDefault(lens) }, async () => {
+  async function plan(records, insights, goals) {
+    return cached('plan', { records, insights, goals }, async () => {
       const raw = await ai.generateJson({
         system: prompts.BASE_SYSTEM,
-        prompt: prompts.planPrompt(contextOf(records), insights, goals, lensOf(lens)),
+        prompt: prompts.planPrompt(contextOf(records), insights, goals),
         schema: schemas.planSchema,
       });
       const known = idsOf(records);
@@ -175,7 +171,7 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
     });
   }
 
-  async function story(records, insights, tone, privateTerms, lens) {
+  async function story(records, insights, tone, privateTerms) {
     const safeTone = STORY_TONES.includes(tone) ? tone : 'reflective';
     const filtered = filterPrivate(records, insights);
     if (filtered.records.length === 0) {
@@ -187,9 +183,9 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
       id, kind, title: redact(title, privateTerms), detail: redact(detail, privateTerms), period,
     }));
 
-    const result = await cached('story', { publicRecords, publicInsights, safeTone, lens: lensOrDefault(lens) }, async () => ai.generateJson({
+    const result = await cached('story', { publicRecords, publicInsights, safeTone }, async () => ai.generateJson({
       system: prompts.BASE_SYSTEM,
-      prompt: prompts.storyPrompt(buildContext(publicRecords), publicInsights, safeTone, lensOf(lens)),
+      prompt: prompts.storyPrompt(buildContext(publicRecords), publicInsights, safeTone),
       schema: schemas.storySchema,
       temperature: 0.7,
     }));

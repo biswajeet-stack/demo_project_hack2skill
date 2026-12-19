@@ -25,6 +25,7 @@ const fakeAi = {
     }
     if (prompt.includes('hello sneaky')) return { answer: 'Hi! You were busy in March [E1].', mode: 'chat', evidence: [], confidence: 'high', evidenceNote: '', followUps: [] };
     if (prompt.includes('hello there')) return { answer: 'Hi! Ask me anything about your year.', mode: 'chat', evidence: [], confidence: 'high', evidenceNote: '', followUps: ['Which months drained me?'] };
+    if (prompt.includes('linkedin please')) return { answer: 'Here is a draft [E1].', draft: 'Three launches [E1].\n\nOne lesson [E1, E2].', mode: 'data', evidence: ['E1'], confidence: 'high', evidenceNote: '', followUps: [] };
     if (prompt.includes('User message')) return { answer: 'March [E1] and [E77].', mode: 'data', evidence: ['E1'], confidence: 'medium', evidenceNote: '', followUps: ['Why?'] };
     if (prompt.includes('insight_under_challenge')) return { verdict: 'revised', response: 'Fair point.', insight: { title: 'New', detail: 'd', period: 'Mar', evidence: ['E1'], confidence: 'medium', evidenceNote: '' } };
     if (prompt.includes('realistic plan')) return { headline: 'Fewer heroics', capacityNote: 'One big push', quarters: [{ quarter: 'Q1', focus: 'Rest', commitments: [{ action: 'a', why: 'w', measure: 'm', basedOn: ['I1', 'I9'], evidence: ['E1', 'E5'] }] }], stopDoing: [], risks: [] };
@@ -73,6 +74,14 @@ test('ask: small talk is not flagged as thin evidence, data claims still are', a
   assert.equal(chat.evidenceNote, '');
   const sneaky = await (await post('/api/ask', { records, question: 'hello sneaky' })).json();
   assert.equal(sneaky.mode, 'data', 'a "chat" reply that cites records is treated as a data claim');
+});
+
+test('ask returns drafts free of citation markers, keeping their sources', async () => {
+  const body = await (await post('/api/ask', { records, question: 'linkedin please' })).json();
+  assert.equal(body.draft, 'Three launches.\n\nOne lesson.');
+  assert.deepEqual(body.evidence, ['E1']);
+  const plain = await (await post('/api/ask', { records, question: 'hello there' })).json();
+  assert.equal(plain.draft, '');
 });
 
 test('ask replaces invented inline citations', async () => {

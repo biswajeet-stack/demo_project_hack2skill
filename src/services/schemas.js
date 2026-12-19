@@ -64,14 +64,15 @@ export const analysisSchema = {
 export const answerSchema = {
   type: Type.OBJECT,
   properties: {
-    answer: str('Conversational reply. When it states facts about the user\'s year, cite ids inline like [E12].'),
+    answer: str('Conversational reply, with a blank line between paragraphs. When it states facts about the user\'s year, cite ids inline like [E12]. If you wrote a draft, keep this to one short sentence introducing it.'),
+    draft: str('Only when the user asks you to write something (a LinkedIn post, message, email, goal, summary): the ready-to-use text, exactly as they would paste it. No citation markers, no preamble like "Here is a draft". Empty string otherwise.'),
     mode: { type: Type.STRING, enum: ['data', 'chat'], description: '"data" when the reply makes claims about the user\'s records; "chat" for greetings, thanks, help with the app or general advice that makes no claim about their data.' },
     evidence,
     confidence,
     evidenceNote,
     followUps: { type: Type.ARRAY, items: str('A useful follow-up question.') },
   },
-  required: ['answer', 'mode', 'evidence', 'confidence', 'evidenceNote', 'followUps'],
+  required: ['answer', 'draft', 'mode', 'evidence', 'confidence', 'evidenceNote', 'followUps'],
 };
 
 export const challengeSchema = {

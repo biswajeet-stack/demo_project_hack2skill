@@ -115,11 +115,14 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
       // Small talk and how-to replies make no claim about the user's data, so
       // they are not flagged as thin evidence. Data answers are verified as usual.
       const answer = scrubInlineCitations(raw.answer, known);
+      // A draft is text the user will paste (a post, a message): citation markers
+      // are removed in code, whatever the model did; its sources stay in `evidence`.
+      const draft = stripCitations(raw.draft).trim();
       if (raw.mode === 'chat' && !(raw.evidence ?? []).length && !/\[E\d+\]/.test(raw.answer ?? '')) {
-        return { mode: 'chat', answer, evidence: [], confidence: '', evidenceNote: '', unsupported: false, droppedCitations: 0, followUps };
+        return { mode: 'chat', answer, draft, evidence: [], confidence: '', evidenceNote: '', unsupported: false, droppedCitations: 0, followUps };
       }
       const verified = verifyCitations(raw, known);
-      return { ...verified, mode: 'data', answer, followUps };
+      return { ...verified, mode: 'data', answer, draft, followUps };
     });
   }
 

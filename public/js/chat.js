@@ -5,6 +5,8 @@
  * floating side panel available on every step. Replies are revealed word by
  * word like a person typing (instant with prefers-reduced-motion, and a click
  * on the reply shows it all), and sources/follow-ups appear once it is done.
+ * Drafts the user asked for (a LinkedIn post, a message) arrive in their own
+ * field, already free of citation markers, and render as a copyable card.
  */
 import { el, replaceChildren } from './dom.js';
 
@@ -23,6 +25,23 @@ const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce
 
 /** Split into word+space tokens so partial text keeps its spacing and paragraph breaks. */
 const tokenize = (text) => String(text ?? '').match(/\S+\s*/g) ?? [];
+
+/** A ready-to-paste draft with a Copy button; its sources stay on the reply. */
+function draftCard(draft, announce) {
+  const copy = el('button', { type: 'button', class: 'secondary draft-copy' }, 'Copy');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(draft);
+      copy.textContent = 'Copied';
+      announce('Draft copied to the clipboard.', 'success');
+    } catch {
+      announce('Could not copy automatically. Select the text and copy it instead.', 'error');
+    }
+  });
+  return el('div', { class: 'draft-card' },
+    el('div', { class: 'draft-head' }, el('span', {}, 'Draft · ready to paste'), copy),
+    el('div', { class: 'draft-body' }, paragraphs(draft)));
+}
 
 const paragraphs = (text) => String(text).split(/\n{2,}/).filter((p) => p.trim()).map((p) => el('p', {}, p.trim()));
 
@@ -54,7 +73,8 @@ export function createChat({ state, ask, insights, questions, announce, evidence
       },
       el('p', { class: 'msg-who' }, isData && m.confidence && !isTyping ? `Rearview AI · ${m.confidence} confidence` : 'Rearview AI'),
       el('div', { class: 'msg-body', dataset: isTyping ? { live: '' } : {} }, isTyping ? typedBody() : paragraphs(text)),
-      !isTyping && isData && m.evidenceNote ? el('p', { class: 'note warn' }, m.evidenceNote) : null,
+      !isTyping && m.draft ? draftCard(m.draft, announce) : null,
+      !isTyping && isData && m.evidenceNote ? el('p', { class: `note${m.confidence === 'low' ? ' warn' : ''}` }, m.evidenceNote) : null,
       !isTyping && isData && m.evidence?.length ? el('div', { class: 'insight-evidence' }, el('span', { class: 'muted' }, 'Sources: '), evidenceChips(m.evidence)) : null));
   }
 

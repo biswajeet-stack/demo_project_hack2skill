@@ -59,6 +59,10 @@ export function normalizeDate(raw) {
   let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) return toIso(m[1], m[2], m[3]);
 
+  // Month-only values common in monthly CSV exports ("2026-03") → first of month.
+  m = s.match(/^(\d{4})-(\d{1,2})$/);
+  if (m) return toIso(m[1], m[2], 1);
+
   m = s.match(/^(\d{4})(\d{2})(\d{2})(?:T|$)/);
   if (m) return toIso(m[1], m[2], m[3]);
 
@@ -132,8 +136,61 @@ export function parseCsv(text) {
   return rows;
 }
 
-function findColumn(headers, pattern) {
-  return headers.findIndex((h) => pattern.test(h));
+const parseNumber = (v) => Number.parseFloat(String(v ?? '').replace(/[^0-9.-]/g, ''));
+const isNumeric = (v) => /\d/.test(v) && Number.isFinite(parseNumber(v));
+
+/**
+ * Column rules, most specific tier first. Exact names beat suffixes
+ * ("created_date") which beat substrings, so "avg_overtime_hrs" is never
+ * mistaken for a time column and "pto_days_taken" never for a date.
+ */
+const COLUMN_RULES = Object.freeze({
+  date: {
+    tiers: [
+      /^(date|day|when|month|period|week|timestamp|datetime)$/,
+      /(^|[\s_-])(date|month|period|timestamp|datetime)$/,
+      /date/,
+    ],
+    accepts: (v) => normalizeDate(v) !== null,
+  },
+  amount: {
+    tiers: [
+      /^(amount|cost|price|spend|spent|total|value|actual|revenue|usd|inr|eur|gbp)$/,
+      /(^|[\s_-])(amount|cost|price|spend|spent|total|value|actual|revenue|usd|inr|eur|gbp)($|[\s_-])/,
+      /amount|cost|price|spend|total|value/,
+    ],
+    avoid: /budget|target|plan|forecast|variance|quota|pct|percent|rate|count|qty|quantity|(^|[\s_-])id$/,
+    accepts: isNumeric,
+  },
+  category: {
+    tiers: [/^(category|type|tag|kind)$/, /categor|type|tag|kind/, /^(department|team|channel|segment|severity|status|project)$/],
+    accepts: (v) => v.length <= 60 && !/^[-\d.,$%\s]+$/.test(v),
+  },
+  duration: {
+    tiers: [/^(duration|minutes|mins|hours|hrs)$/, /duration|minutes|mins|hours|(^|[\s_-])hrs($|[\s_-])/],
+    exclude: /per[\s_-]?(week|month|day)|avg|average/,
+    accepts: isNumeric,
+  },
+});
+
+/**
+ * Pick the best column for a role: try header tiers in order and keep the
+ * first candidate whose sampled values actually look right (≥60% parse).
+ * Columns matching `avoid` are tried only if nothing else fits; columns
+ * matching `exclude` are never used.
+ */
+function pickColumn(headers, dataRows, { tiers, accepts, avoid, exclude }) {
+  const ordered = [];
+  for (const re of tiers) {
+    headers.forEach((h, i) => { if (re.test(h) && !(exclude && exclude.test(h)) && !ordered.includes(i)) ordered.push(i); });
+  }
+  const preferred = avoid ? [...ordered.filter((i) => !avoid.test(headers[i])), ...ordered.filter((i) => avoid.test(headers[i]))] : ordered;
+  const sample = dataRows.slice(0, 25);
+  for (const i of preferred) {
+    const values = sample.map((r) => String(r[i] ?? '').trim()).filter(Boolean);
+    if (values.length && values.filter(accepts).length / values.length >= 0.6) return i;
+  }
+  return -1;
 }
 
 /**
@@ -146,14 +203,15 @@ export function csvToRecords(text, { source, type }) {
   const rows = parseCsv(text);
   if (rows.length < 2) return [];
   const headers = rows[0].map((h) => h.trim().toLowerCase());
+  const dataRows = rows.slice(1);
   const col = {
-    date: findColumn(headers, /date|day|when|time/),
-    amount: findColumn(headers, /amount|cost|price|spend|total|value/),
-    category: findColumn(headers, /categor|type|tag|kind/),
-    duration: findColumn(headers, /duration|minutes|mins|hours/),
+    date: pickColumn(headers, dataRows, COLUMN_RULES.date),
+    amount: pickColumn(headers, dataRows, COLUMN_RULES.amount),
+    category: pickColumn(headers, dataRows, COLUMN_RULES.category),
+    duration: pickColumn(headers, dataRows, COLUMN_RULES.duration),
   };
 
-  return rows.slice(1).map((cells) => {
+  return dataRows.map((cells) => {
     const record = {
       source,
       type,
@@ -161,13 +219,13 @@ export function csvToRecords(text, { source, type }) {
       text: cleanText(headers.map((h, i) => `${h}: ${cells[i] ?? ''}`).join('; ')),
     };
     if (col.amount >= 0) {
-      const amount = Number.parseFloat(String(cells[col.amount]).replace(/[^0-9.-]/g, ''));
+      const amount = parseNumber(cells[col.amount]);
       if (Number.isFinite(amount)) record.amount = amount;
     }
     if (col.category >= 0 && cells[col.category]) record.category = cleanText(cells[col.category]).slice(0, 60);
     if (col.duration >= 0) {
       const raw = Number.parseFloat(cells[col.duration]);
-      if (Number.isFinite(raw)) record.durationMin = /hour/.test(headers[col.duration]) ? raw * 60 : raw;
+      if (Number.isFinite(raw)) record.durationMin = /hour|hrs/.test(headers[col.duration]) ? raw * 60 : raw;
     }
     return record;
   });
@@ -195,13 +253,17 @@ export function icsToRecords(text, { source }) {
     else if (line === 'END:VEVENT' && event) {
       const start = icsDateTime(event.DTSTART ?? '');
       const end = icsDateTime(event.DTEND ?? '');
+      // Cancelled events stay as evidence (a run of cancelled 1:1s is a signal)
+      // but do not count towards scheduled hours.
+      const cancelled = String(event.STATUS ?? '').trim().toUpperCase() === 'CANCELLED';
+      const summary = [event.SUMMARY, event.DESCRIPTION].filter(Boolean).join(' — ').replace(/\\n/g, ' ').replace(/\\([,;\\])/g, '$1');
       const record = {
         source,
         type: 'calendar',
         date: normalizeDate(event.DTSTART ?? ''),
-        text: cleanText([event.SUMMARY, event.DESCRIPTION].filter(Boolean).join(' — ').replace(/\\n/g, ' ').replace(/\\,/g, ',')),
+        text: cleanText(summary && cancelled && !/^cancel/i.test(summary) ? `[Cancelled] ${summary}` : summary),
       };
-      if (start !== null && end !== null && end > start) record.durationMin = Math.round((end - start) / 60000);
+      if (!cancelled && start !== null && end !== null && end > start) record.durationMin = Math.round((end - start) / 60000);
       if (record.text) records.push(record);
       event = null;
     } else if (event) {

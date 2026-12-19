@@ -55,7 +55,8 @@ test/              node:test suites (parsers, evidence, API end-to-end, reports)
 - **Prompt-injection hardening**: user data is JSON-encoded inside `<data>` tags, and the system instruction treats it strictly as data.
 - **Input validation**: record shapes, id formats and dates are checked, control characters stripped, lengths capped; 2 MB body limit and 5,000-record cap.
 - **Rate limiting** on `/api` (30 requests/min per IP, configurable).
-- **Privacy by design**: files are parsed in the browser; nothing is stored server-side; private items are filtered before the model call.
+- **Privacy by design**: files are parsed in the browser; nothing is stored server-side unless the user signs in and saves; private items are filtered before the model call.
+- **Per-user saved reviews**: every review read, write and delete checks the signed-in owner on the server (`ownerUid`). Another user's review returns 404, so ids cannot be probed.
 - Error handler returns user-safe messages only (no stack traces).
 
 ## Efficiency
@@ -100,7 +101,7 @@ Or, on Google Cloud, skip the key and use Vertex AI with the service account: `-
 | Variable | Default | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | — | Gemini API key (AI Studio) |
-| `GEMINI_MODEL` | `gemini-3.5-flash` | Model id |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model id (falls back to `gemini-3.1-flash-lite` if unavailable) |
 | `USE_VERTEX_AI` | `false` | Use Vertex AI with Application Default Credentials |
 | `PORT` | `8080` | HTTP port |
 | `RATE_LIMIT_PER_MINUTE` | `30` | API requests per IP per minute |

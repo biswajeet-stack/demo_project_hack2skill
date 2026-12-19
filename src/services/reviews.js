@@ -4,7 +4,7 @@
  * inject an in-memory fake store.
  *
  * @typedef {Object} ReviewStore
- * @property {() => Promise<any[]>} list
+ * @property {(ownerUid: string) => Promise<any[]>} list  Only the caller's reviews.
  * @property {(id: string) => Promise<any|null>} get
  * @property {(review: object) => Promise<any>} save
  * @property {(id: string) => Promise<boolean>} remove
@@ -49,22 +49,27 @@ export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
 
   return {
     isConfigured: true,
-    async list() {
+    async list(ownerUid) {
+      if (!ownerUid) return [];
       const col = await getCollection();
-      const snap = await col.orderBy('updatedAt', 'desc').limit(50).get();
-      return snap.docs.map((doc) => {
-        const d = doc.data();
-        return {
-          id: doc.id,
-          title: String(d.title ?? 'Untitled Review'),
-          createdAt: String(d.createdAt ?? ''),
-          updatedAt: String(d.updatedAt ?? ''),
-          insightCount: Number(d.insightCount ?? 0),
-          sourceCount: Number(d.sourceCount ?? 0),
-          hasPlan: Boolean(d.plan),
-          hasStory: Boolean(d.story),
-        };
-      });
+      // Equality filter only, so no composite index is needed; sort in memory.
+      const snap = await col.where('ownerUid', '==', ownerUid).limit(200).get();
+      return snap.docs
+        .map((doc) => {
+          const d = doc.data();
+          return {
+            id: doc.id,
+            title: String(d.title ?? 'Untitled Review'),
+            createdAt: String(d.createdAt ?? ''),
+            updatedAt: String(d.updatedAt ?? ''),
+            insightCount: Number(d.insightCount ?? 0),
+            sourceCount: Number(d.sourceCount ?? 0),
+            hasPlan: Boolean(d.plan),
+            hasStory: Boolean(d.story),
+          };
+        })
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 50);
     },
 
     async get(id) {
@@ -123,8 +128,9 @@ export function createMemoryReviewStore() {
   const items = new Map();
   return {
     isConfigured: true,
-    async list() {
+    async list(ownerUid) {
       return [...items.values()]
+        .filter((d) => ownerUid && d.ownerUid === ownerUid)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((d) => ({
           id: d.id,

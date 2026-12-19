@@ -8,6 +8,7 @@ rules_version = '2';
 // Document ID: 16-char hex string (server-generated) or caller-supplied id
 // Fields (written exclusively by the server via Firebase Admin SDK):
 //   - id: string - review snapshot identifier
+//   - ownerUid: string - Firebase Auth uid of the owner; the server checks it on every read, write and delete
 //   - title: string - display title for the review
 //   - createdAt: string (ISO 8601) - creation timestamp
 //   - updatedAt: string (ISO 8601) - last updated timestamp

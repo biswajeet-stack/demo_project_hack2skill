@@ -154,8 +154,13 @@ test('supports signup, login, guest auth, cookie check and logout', async () => 
   assert.match(logoutRes.headers.get('set-cookie'), /Max-Age=0/);
 });
 
-test('saves, lists, loads and deletes reviews', async () => {
-  const saveRes = await post('/api/reviews', {
+test('saves, lists, loads and deletes reviews for the signed-in user', async () => {
+  const signup = await post('/api/auth/signup', { email: 'owner@pulsestack.test', password: 'password123' });
+  const cookie = signup.headers.get('set-cookie').split(';')[0];
+  const authed = { headers: { Cookie: cookie } };
+  const authedPost = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
+
+  const saveRes = await authedPost('/api/reviews', {
     title: 'My 2026 Review',
     sources: [{ name: 'journal.md', type: 'journal', private: false, records }],
     analysis: { summary: 'Good year', insights: [{ id: 'I1', title: 'Crunch', evidence: ['E1'] }], months: [], gaps: [] },
@@ -165,17 +170,17 @@ test('saves, lists, loads and deletes reviews', async () => {
   assert.ok(saved.id);
   assert.equal(saved.insightCount, 1);
 
-  const listBody = await (await fetch(`${base}/api/reviews`)).json();
+  const listBody = await (await fetch(`${base}/api/reviews`, authed)).json();
   assert.equal(listBody.reviews.length, 1);
   assert.equal(listBody.reviews[0].title, 'My 2026 Review');
 
-  const loaded = await (await fetch(`${base}/api/reviews/${saved.id}`)).json();
+  const loaded = await (await fetch(`${base}/api/reviews/${saved.id}`, authed)).json();
   assert.equal(loaded.analysis.summary, 'Good year');
 
-  assert.equal((await fetch(`${base}/api/reviews/bad!id`)).status, 400);
-  assert.equal((await post('/api/reviews', { title: 'No analysis' })).status, 400);
+  assert.equal((await fetch(`${base}/api/reviews/bad!id`, authed)).status, 400);
+  assert.equal((await authedPost('/api/reviews', { title: 'No analysis' })).status, 400);
 
-  const delRes = await fetch(`${base}/api/reviews/${saved.id}`, { method: 'DELETE' });
+  const delRes = await fetch(`${base}/api/reviews/${saved.id}`, { method: 'DELETE', ...authed });
   assert.equal(delRes.status, 200);
-  assert.equal((await fetch(`${base}/api/reviews/${saved.id}`)).status, 404);
+  assert.equal((await fetch(`${base}/api/reviews/${saved.id}`, authed)).status, 404);
 });

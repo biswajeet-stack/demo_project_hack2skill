@@ -11,6 +11,8 @@ import {
 const REVIEW_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const AUTH_COOKIE = 'yr_token';
+// Firestore documents are capped at 1 MiB; leave headroom for metadata.
+const MAX_REVIEW_BYTES = 900_000;
 
 function parseCookies(header) {
   const out = {};
@@ -63,6 +65,28 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
   const router = Router();
   const authClient = meta.authClient;
 
+  /** Resolve the signed-in user from the HttpOnly cookie, or throw 401/503. */
+  async function requireUser(req) {
+    if (!authClient?.isConfigured) {
+      throw new HttpError(503, 'Saving reviews needs Firebase Authentication. Set FIREBASE_WEB_API_KEY.');
+    }
+    const token = parseCookies(req.headers.cookie)[AUTH_COOKIE];
+    const user = token ? await authClient.verifyToken(token) : null;
+    if (!user?.uid) throw new HttpError(401, 'Sign in to save or load reviews.');
+    return user;
+  }
+
+  /**
+   * Load a review only if the caller owns it. "Missing" and "someone else's"
+   * both return 404 so review ids cannot be probed.
+   */
+  async function ownedReview(id, uid) {
+    if (!REVIEW_ID_PATTERN.test(id)) throw new HttpError(400, 'Invalid review id.');
+    const review = await reviewStore.get(id);
+    if (!review || review.ownerUid !== uid) throw new HttpError(404, 'Review not found.');
+    return review;
+  }
+
   router.get('/status', (_req, res) => {
     res.json({
       aiConfigured: Boolean(meta.aiConfigured),
@@ -113,34 +137,40 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
     res.json({ ok: true });
   });
 
-  router.get('/reviews', handle(async () => {
+  router.get('/reviews', handle(async (req) => {
     if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
-    const reviews = await reviewStore.list();
+    const user = await requireUser(req);
+    const reviews = await reviewStore.list(user.uid);
     return { reviews };
   }));
 
   router.get('/reviews/:id', handle(async (req) => {
     if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
-    if (!REVIEW_ID_PATTERN.test(req.params.id)) throw new HttpError(400, 'Invalid review id.');
-    const review = await reviewStore.get(req.params.id);
-    if (!review) throw new HttpError(404, 'Review not found.');
-    return review;
+    const user = await requireUser(req);
+    return ownedReview(req.params.id, user.uid);
   }));
 
   router.post('/reviews', handle(async (req) => {
     if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
+    const user = await requireUser(req);
     const title = cleanString(req.body?.title, 'title', { max: 120 }) || 'My Year in Review';
     const analysis = req.body?.analysis;
     if (!analysis || typeof analysis !== 'object' || !Array.isArray(analysis.insights)) {
       throw new HttpError(400, 'Run an analysis before saving a review.');
     }
     const id = req.body?.id ? cleanString(req.body.id, 'id', { max: 64 }) : undefined;
-    if (id && !REVIEW_ID_PATTERN.test(id)) throw new HttpError(400, 'Invalid review id.');
+    // Updating an existing review is only allowed for its owner.
+    const existing = id ? await ownedReview(id, user.uid) : null;
     const sources = Array.isArray(req.body?.sources) ? req.body.sources.slice(0, 50) : [];
     const plan = req.body?.plan && typeof req.body.plan === 'object' ? req.body.plan : null;
     const story = req.body?.story && typeof req.body.story === 'object' ? req.body.story : null;
     const chat = Array.isArray(req.body?.chat) ? req.body.chat.slice(-40) : [];
-    const saved = await reviewStore.save({ id, title, sources, analysis, plan, story, chat });
+    if (JSON.stringify({ sources, analysis, plan, story, chat }).length > MAX_REVIEW_BYTES) {
+      throw new HttpError(413, 'This review is too large to save (Firestore limit is 1 MB). Remove some sources and try again.');
+    }
+    const saved = await reviewStore.save({
+      id, ownerUid: user.uid, createdAt: existing?.createdAt, title, sources, analysis, plan, story, chat,
+    });
     return {
       id: saved.id,
       title: saved.title,
@@ -155,7 +185,8 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
 
   router.delete('/reviews/:id', handle(async (req) => {
     if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
-    if (!REVIEW_ID_PATTERN.test(req.params.id)) throw new HttpError(400, 'Invalid review id.');
+    const user = await requireUser(req);
+    await ownedReview(req.params.id, user.uid);
     const deleted = await reviewStore.remove(req.params.id);
     if (!deleted) throw new HttpError(404, 'Review not found.');
     return { deleted: true, id: req.params.id };

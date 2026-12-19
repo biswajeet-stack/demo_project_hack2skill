@@ -42,7 +42,8 @@ export function createGeminiClient(config) {
         try {
           return await callOnce({ system, prompt, schema, temperature, model });
         } catch (err) {
-          const retryable = err instanceof SyntaxError || err?.status === 429 || err?.status >= 500;
+          // 404 = model id not found or retired: fall back instead of failing every request.
+          const retryable = err instanceof SyntaxError || err?.status === 404 || err?.status === 429 || err?.status >= 500;
           if (!retryable) {
             console.error('Gemini call failed:', model, err?.status ?? '', err?.message);
             throw new HttpError(502, 'The AI service could not complete this request. Please try again.');

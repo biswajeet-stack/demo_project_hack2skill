@@ -38,12 +38,24 @@ async function runAuth(button, label, task) {
 
 async function init() {
   try {
-    const { user } = await getJson('/api/auth/me');
+    const [status, { user }] = await Promise.all([getJson('/api/status'), getJson('/api/auth/me')]);
     if (user) {
-      setStatus(`Signed in as ${user.isAnonymous ? 'Guest' : (user.displayName || user.email)}.`);
+      // Already signed in: go straight to the app instead of sitting on this page.
+      window.location.replace('/');
+      return;
+    }
+    if (!status.authConfigured) {
+      // Without FIREBASE_WEB_API_KEY the server cannot sign anyone in, and the
+      // login gate is off. Say so plainly instead of failing on every click.
+      setStatus('Sign-in is not configured on this server (FIREBASE_WEB_API_KEY is missing). You can still use the app without an account.', true);
+      const link = document.createElement('a');
+      link.href = '/';
+      link.className = 'secondary nav-link';
+      link.textContent = 'Continue to the app';
+      $('auth-status').after(link);
     }
   } catch {
-    // Non-fatal.
+    // Non-fatal: the forms still work and will show any server error.
   }
 
   $('mode-login').addEventListener('click', () => setMode('login'));

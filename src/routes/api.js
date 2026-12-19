@@ -27,8 +27,18 @@ function parseCookies(header) {
   return out;
 }
 
+/**
+ * Mark the cookie Secure only when the request really arrived over HTTPS
+ * (directly or via Render/Cloud Run's proxy). Browsers silently drop Secure
+ * cookies on plain http, which caused a sign-in loop when NODE_ENV=production
+ * was used without HTTPS.
+ */
+function isHttps(req) {
+  return req.secure || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
+}
+
 function setAuthCookie(req, res, token) {
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+  const isSecure = isHttps(req);
   const attrs = [
     `${AUTH_COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
@@ -41,7 +51,7 @@ function setAuthCookie(req, res, token) {
 }
 
 function clearAuthCookie(req, res) {
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+  const isSecure = isHttps(req);
   const attrs = [
     `${AUTH_COOKIE}=`,
     'Path=/',

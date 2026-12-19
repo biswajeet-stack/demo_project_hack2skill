@@ -25,6 +25,7 @@ function niceMax(max) {
 }
 
 function fmtNum(v) {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   if (v >= 1000) return `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k`;
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
@@ -66,7 +67,7 @@ function axes(svg, maxValue, labels, xFor, minValue = 0) {
 /**
  * @param {{title: string, subtitle?: string, data: {label: string, value: number}[], unit: string, variant?: string, fixedMax?: number, wide?: boolean}} opts
  */
-export function barChart({ title, subtitle, data, unit, variant = 'a', fixedMax, wide = false }) {
+export function barChart({ title, subtitle, data, unit, variant = 'a', fixedMax, wide = false, takeaway = '' }) {
   const max = fixedMax ?? niceMax(Math.max(0, ...data.map((d) => d.value)));
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
@@ -94,13 +95,14 @@ export function barChart({ title, subtitle, data, unit, variant = 'a', fixedMax,
     el('figcaption', {}, title),
     el('p', { class: 'chart-sub' }, summary),
     svg,
+    takeaway ? el('p', { class: 'chart-takeaway' }, el('strong', {}, 'Key takeaway: '), takeaway) : null,
     dataTable(title, data, unit));
 }
 
 /**
  * @param {{title: string, subtitle?: string, data: {label: string, value: number}[], unit: string, min?: number, max?: number, wide?: boolean}} opts
  */
-export function lineChart({ title, subtitle, data, unit, min = 0, max, wide = false }) {
+export function lineChart({ title, subtitle, data, unit, min = 0, max, wide = false, takeaway = '' }) {
   const top = max ?? niceMax(Math.max(...data.map((d) => d.value)));
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
@@ -139,6 +141,7 @@ export function lineChart({ title, subtitle, data, unit, min = 0, max, wide = fa
     el('figcaption', {}, title),
     el('p', { class: 'chart-sub' }, summary),
     svg,
+    takeaway ? el('p', { class: 'chart-takeaway' }, el('strong', {}, 'Key takeaway: '), takeaway) : null,
     dataTable(title, data, unit));
 }
 
@@ -147,6 +150,31 @@ export function lineChart({ title, subtitle, data, unit, min = 0, max, wide = fa
  * @param {{months: any[], coverage: {monthly: any[]}}} analysis
  * @param {(m: string) => string} fmt Month formatter.
  */
+/** Join labels naturally: "Mar", "Mar and Apr", "Mar, Apr and Sep". */
+function listLabels(labels) {
+  if (labels.length <= 1) return labels[0] ?? '';
+  return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`;
+}
+
+/** Plain-English takeaways, computed in code (never by the model). */
+export function energyTakeaway(data) {
+  if (!data.length) return '';
+  const lo = Math.min(...data.map((d) => d.value));
+  const hi = Math.max(...data.map((d) => d.value));
+  const lows = data.filter((d) => d.value === lo).map((d) => d.label);
+  const highs = data.filter((d) => d.value === hi).map((d) => d.label);
+  return `Lowest point: ${listLabels(lows)} (${lo}/5). Highest: ${listLabels(highs)} (${hi}/5).`;
+}
+
+export function totalTakeaway(data, { unit, noun }) {
+  const total = data.reduce((sum, d) => sum + d.value, 0);
+  if (!total) return '';
+  const peak = data.reduce((a, b) => (b.value > a.value ? b : a));
+  const empty = data.filter((d) => d.value === 0).length;
+  const share = Math.round((peak.value / total) * 100);
+  return `${fmtNum(total)} ${unit} in total. Biggest: ${peak.label} (${fmtNum(peak.value)}, ${share}% of the year)${empty ? `. ${empty} month${empty === 1 ? '' : 's'} had no tracked ${noun}` : ''}.`;
+}
+
 export function buildDashboard(analysis, fmt) {
   const short = (m) => fmt(m).split(' ')[0];
   const monthly = analysis.coverage.monthly ?? [];
@@ -163,6 +191,7 @@ export function buildDashboard(analysis, fmt) {
       max: 5,
       wide: true,
       data: analysis.months.map((m) => ({ label: short(m.month), value: m.energy })),
+      takeaway: energyTakeaway(analysis.months.map((m) => ({ label: short(m.month), value: m.energy }))),
     }));
   }
   if (monthly.some((m) => m.spend > 0)) {
@@ -172,6 +201,7 @@ export function buildDashboard(analysis, fmt) {
       unit: 'spent',
       variant: 'b',
       data: monthly.map((m) => ({ label: short(m.month), value: Math.round(m.spend) })),
+      takeaway: totalTakeaway(monthly.map((m) => ({ label: short(m.month), value: Math.round(m.spend) })), { unit: 'spent', noun: 'spend' }),
     }));
   }
   if (monthly.some((m) => m.scheduledHours > 0)) {
@@ -181,6 +211,7 @@ export function buildDashboard(analysis, fmt) {
       unit: 'hours',
       variant: 'c',
       data: monthly.map((m) => ({ label: short(m.month), value: Math.round(m.scheduledHours) })),
+      takeaway: totalTakeaway(monthly.map((m) => ({ label: short(m.month), value: Math.round(m.scheduledHours) })), { unit: 'hours', noun: 'time' }),
     }));
   }
   charts.push(barChart({
@@ -190,6 +221,11 @@ export function buildDashboard(analysis, fmt) {
     variant: 'a',
     wide: charts.length % 2 === 1,
     data: Object.entries(typeTotals).map(([label, value]) => ({ label, value })),
+    takeaway: (() => {
+      const entries = Object.entries(typeTotals).sort((x, y) => y[1] - x[1]);
+      const total = entries.reduce((sum, [, n]) => sum + n, 0);
+      return entries.length ? `Most evidence comes from ${entries[0][0]} records (${entries[0][1]} of ${total}).` : '';
+    })(),
   }));
   return charts;
 }

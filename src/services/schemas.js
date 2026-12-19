@@ -54,13 +54,14 @@ export const analysisSchema = {
 export const answerSchema = {
   type: Type.OBJECT,
   properties: {
-    answer: str('Direct answer to the question, citing ids inline like [E12].'),
+    answer: str('Conversational reply. When it states facts about the user\'s year, cite ids inline like [E12].'),
+    mode: { type: Type.STRING, enum: ['data', 'chat'], description: '"data" when the reply makes claims about the user\'s records; "chat" for greetings, thanks, help with the app or general advice that makes no claim about their data.' },
     evidence,
     confidence,
     evidenceNote,
     followUps: { type: Type.ARRAY, items: str('A useful follow-up question.') },
   },
-  required: ['answer', 'evidence', 'confidence', 'evidenceNote', 'followUps'],
+  required: ['answer', 'mode', 'evidence', 'confidence', 'evidenceNote', 'followUps'],
 };
 
 export const challengeSchema = {

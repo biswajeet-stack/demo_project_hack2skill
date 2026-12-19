@@ -85,12 +85,15 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
         temperature: 0.3,
       });
       const known = idsOf(records);
+      const followUps = (raw.followUps ?? []).slice(0, 3).map(String);
+      // Small talk and how-to replies make no claim about the user's data, so
+      // they are not flagged as thin evidence. Data answers are verified as usual.
+      const answer = scrubInlineCitations(raw.answer, known);
+      if (raw.mode === 'chat' && !(raw.evidence ?? []).length && !/\[E\d+\]/.test(raw.answer ?? '')) {
+        return { mode: 'chat', answer, evidence: [], confidence: '', evidenceNote: '', unsupported: false, droppedCitations: 0, followUps };
+      }
       const verified = verifyCitations(raw, known);
-      return {
-        ...verified,
-        answer: scrubInlineCitations(raw.answer, known),
-        followUps: (raw.followUps ?? []).slice(0, 3).map(String),
-      };
+      return { ...verified, mode: 'data', answer, followUps };
     });
   }
 

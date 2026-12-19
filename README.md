@@ -19,6 +19,8 @@ A GenAI assistant that turns a person's or team's year into **honest, evidence-b
 | Challenge or reshape conclusions | **Challenge** any insight with your own context; Gemini re-examines the evidence and returns *upheld*, *revised* or *withdrawn*. |
 | Realistic plan for the year ahead | A quarterly plan sized to the capacity the year actually showed, with each commitment linked to the insight it responds to. |
 | Shareable story without private items | Mark sources or insights private and list words to redact. Private records, and insights citing them, are **removed before the prompt is built**, so Gemini never sees them. Output is redacted again. |
+| Conversational assistant | **Rearview AI**: a chat (full page in step 3, plus a floating side panel on every step) with multi-turn memory, a typing indicator and suggested follow-ups. Data answers cite records; greetings and how-to replies are marked as conversation and aren't flagged as thin evidence. |
+| Story-style recap | **Rewind**: full-screen, auto-advancing story slides (brightest/toughest month, energy across the year, top pattern, turning point, blind spot, honest gaps, next year). Each slide downloads as a 1080×1920 PNG. Only shareable content is used: private items, money amounts and redacted words never appear. |
 | Visualization | Accessible SVG dashboard: energy by month, spend by month, scheduled hours, entries by source type, each with a data table. |
 | Deck & report builders | One-click **executive report** (HTML, print to PDF), **slide deck** (keyboard-navigable HTML, print to PDF) and Markdown report, with a *shareable* mode that leaves out private material. |
 

@@ -135,6 +135,13 @@
       <form id="analyze-form" class="analyze-form">
         <span class="eyebrow">Step 2</span>
         <h3>Analyse your year</h3>
+        <fieldset class="lens-picker">
+          <legend>Whose year is this? <span class="hint">Pick a lens: it changes what Rearview looks for, the questions it suggests and who the story is for.</span></legend>
+          <div id="lens-options" class="lens-options"></div>
+        </fieldset>
+        <label for="memory">Before you look: how do you remember your year? (optional)</label>
+        <textarea id="memory" rows="2" maxlength="1000" placeholder="e.g. Spring was hard, but the second half felt great. September was my best month."></textarea>
+        <p class="hint">Rearview will compare your memory with the records. People tend to remember a year by its most intense moments and how it ended.</p>
         <label for="focus">Anything you especially want to understand? (optional)</label>
         <input id="focus" type="text" maxlength="300" placeholder="e.g. Why did I feel so tired in the second half?">
         <div class="analyze-row">
@@ -157,6 +164,7 @@
         <h2>What your year shows</h2>
         <p id="summary" class="lead"></p>
         <p id="coverage-note" class="note"></p>
+        <div id="memory-card" class="card memory-card tone-pink" hidden></div>
         <div class="actions">
           <button type="button" id="rewind-btn" class="primary big">▶ Play your Rewind</button>
           <button type="button" id="save-review-btn" class="secondary" hidden>Save this review</button>

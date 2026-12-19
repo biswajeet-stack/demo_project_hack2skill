@@ -26,6 +26,42 @@ function monthRange(first, last) {
 const round = (n) => Math.round(n * 100) / 100;
 
 /**
+ * A short profile of every uploaded file, computed over ALL its rows: what it
+ * is, how many entries, the dates it covers, its main categories and its
+ * amount total. This is how the model understands the user's own files even
+ * when only a sample of their rows fits in the prompt.
+ * @param {any[]} records
+ */
+export function profileFiles(records) {
+  const bySource = new Map();
+  for (const r of records) {
+    if (!bySource.has(r.source)) bySource.set(r.source, []);
+    bySource.get(r.source).push(r);
+  }
+  return [...bySource.entries()].map(([source, rows]) => {
+    const dates = rows.map((r) => r.date).filter(Boolean).sort();
+    const types = [...new Set(rows.map((r) => r.type))];
+    const categories = {};
+    for (const r of rows) if (r.category) categories[r.category] = (categories[r.category] ?? 0) + 1;
+    const amounts = rows.filter((r) => typeof r.amount === 'number');
+    const minutes = rows.filter((r) => typeof r.durationMin === 'number');
+    return {
+      source,
+      type: types.length === 1 ? types[0] : types,
+      entries: rows.length,
+      dated: dates.length,
+      from: dates[0] ?? null,
+      to: dates.at(-1) ?? null,
+      ...(Object.keys(categories).length ? {
+        topCategories: Object.entries(categories).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, count]) => ({ name, count })),
+      } : {}),
+      ...(amounts.length ? { amountTotal: round(amounts.reduce((sum, r) => sum + r.amount, 0)), amountRows: amounts.length } : {}),
+      ...(minutes.length ? { hoursTotal: round(minutes.reduce((sum, r) => sum + r.durationMin, 0) / 60) } : {}),
+    };
+  });
+}
+
+/**
  * Per-month totals computed by code, so the model never has to count.
  * @param {import('../../public/js/parsers.js').EvidenceRecord[]} records
  */
@@ -49,6 +85,7 @@ export function buildAggregates(records) {
   const months = [...byMonth.keys()].sort();
   const covered = months.length ? monthRange(months[0], months.at(-1)) : [];
   return {
+    files: profileFiles(records),
     months: covered.map((m) => {
       const agg = byMonth.get(m) ?? { month: m, records: 0, byType: {}, spend: 0, scheduledHours: 0 };
       return { ...agg, spend: round(agg.spend), scheduledHours: round(agg.scheduledHours) };
@@ -60,22 +97,56 @@ export function buildAggregates(records) {
   };
 }
 
+/** Pick `n` items spread evenly across a list. */
+const spread = (list, n) => {
+  if (n >= list.length) return list;
+  const step = list.length / n;
+  return Array.from({ length: n }, (_, i) => list[Math.floor(i * step)]);
+};
+
+/**
+ * Split `slots` across groups in proportion to their size (largest remainder),
+ * giving every group at least one slot when there are enough to go round, so a
+ * large file can never crowd a small one out of the sample.
+ */
+function allocate(groups, slots) {
+  const total = groups.reduce((sum, g) => sum + g.length, 0);
+  const floor = slots >= groups.length ? 1 : 0;
+  const shares = groups.map((g) => Math.min(g.length, Math.max(floor, Math.floor((g.length / total) * slots))));
+  let left = slots - shares.reduce((a, b) => a + b, 0);
+  const order = groups.map((g, i) => i).sort((a, b) => ((groups[b].length / total) * slots % 1) - ((groups[a].length / total) * slots % 1));
+  for (let k = 0; left > 0 && k < order.length * 2; k += 1) {
+    const i = order[k % order.length];
+    if (shares[i] < groups[i].length) { shares[i] += 1; left -= 1; }
+  }
+  while (shares.reduce((a, b) => a + b, 0) > slots) shares[shares.indexOf(Math.max(...shares))] -= 1;
+  return shares;
+}
+
 /**
  * Pick the records the model sees. Narrative records (journal, retro, project)
- * carry the most meaning, so they are kept first; high-volume rows (expenses,
- * calendar) are sampled evenly because their totals already live in the aggregates.
+ * carry the most meaning, so they are kept first; high-volume rows (CSV,
+ * calendar) are sampled evenly *within each source file*, with every file
+ * represented in proportion to its size. Aggregates always cover all records.
  * @param {any[]} records
  * @param {number} [maxRecords]
  */
 export function selectRecords(records, maxRecords = DEFAULT_MAX_CONTEXT_RECORDS) {
-  if (records.length <= maxRecords) return { selected: records, omitted: 0 };
+  if (records.length <= maxRecords) return { selected: records, omitted: 0, perSource: [] };
   const narrative = records.filter((r) => NARRATIVE_TYPES.has(r.type)).slice(0, maxRecords);
   const rest = records.filter((r) => !NARRATIVE_TYPES.has(r.type));
-  const slots = maxRecords - narrative.length;
-  const step = rest.length / Math.max(slots, 1);
-  const sampled = slots > 0 ? Array.from({ length: slots }, (_, i) => rest[Math.floor(i * step)]) : [];
+  const bySource = new Map();
+  for (const r of rest) {
+    if (!bySource.has(r.source)) bySource.set(r.source, []);
+    bySource.get(r.source).push(r);
+  }
+  const groups = [...bySource.values()];
+  const slots = Math.max(0, maxRecords - narrative.length);
+  const shares = slots > 0 ? allocate(groups, slots) : groups.map(() => 0);
+  const sampled = groups.flatMap((g, i) => spread(g, shares[i]));
+  const perSource = groups.map((g, i) => ({ source: g[0].source, shown: shares[i], total: g.length })).filter((p) => p.shown < p.total);
   const selected = [...narrative, ...sampled].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
-  return { selected, omitted: records.length - selected.length };
+  return { selected, omitted: records.length - selected.length, perSource };
 }
 
 /** Strip fields the model does not need, to save tokens. */
@@ -93,11 +164,11 @@ function compact(r) {
  * @param {{maxRecords?: number}} [options]
  */
 export function buildContext(records, { maxRecords } = {}) {
-  const { selected, omitted } = selectRecords(records, maxRecords);
+  const { selected, omitted, perSource } = selectRecords(records, maxRecords);
   return {
     aggregates: buildAggregates(records),
     sampling: omitted > 0
-      ? `${omitted} of ${records.length} records were omitted for length (high-volume rows sampled evenly). Aggregates cover all records.`
+      ? `${omitted} of ${records.length} records were omitted for length; rows were sampled evenly within each file (${perSource.map((p) => `${p.source}: ${p.shown} of ${p.total}`).join('; ')}). Aggregates cover all records. Treat counts from sampled files as approximate.`
       : 'All records included.',
     records: selected.map(compact),
   };

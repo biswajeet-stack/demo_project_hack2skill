@@ -7,6 +7,8 @@ import { HttpError } from '../lib/errors.js';
 import {
   LIMITS, cleanString, validateHistory, validateInsights, validateRecords, validateTerms,
 } from '../lib/validate.js';
+import { DatasetStore } from '../lib/datasets.js';
+import { lensOrDefault } from '../../public/js/lenses.js';
 
 const REVIEW_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -74,6 +76,21 @@ const handle = (fn) => (req, res, next) => fn(req, res).then((body) => res.json(
 export function createApiRouter(analyst, reviewStore, meta = {}) {
   const router = Router();
   const authClient = meta.authClient;
+  const datasets = meta.datasets ?? new DatasetStore();
+
+  /**
+   * Records for a request: by registered dataset id (cheap, preferred) or sent
+   * inline (still supported). An unknown/expired id → 409 so the client re-registers.
+   */
+  function recordsFor(body) {
+    if (body?.datasetId !== undefined) {
+      const records = datasets.get(body.datasetId);
+      if (!records) throw new HttpError(409, 'Your data session expired. Please try again.');
+      return records;
+    }
+    return validateRecords(body?.records);
+  }
+  const lensFrom = (body) => lensOrDefault(typeof body?.lens === 'string' ? body.lens : '');
 
   /** Resolve the signed-in user from the HttpOnly cookie, or throw 401/503. */
   async function requireUser(req) {
@@ -202,20 +219,27 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
     return { deleted: true, id: req.params.id };
   }));
 
-  router.post('/analyze', handle(async (req) => {
+  /** Upload records once; later requests send only the returned datasetId. */
+  router.post('/dataset', handle(async (req) => {
     const records = validateRecords(req.body?.records);
+    return { datasetId: datasets.register(records), records: records.length };
+  }));
+
+  router.post('/analyze', handle(async (req) => {
+    const records = recordsFor(req.body);
     const focus = cleanString(req.body?.focus, 'focus', { max: LIMITS.maxQuestion });
-    return analyst.analyze(records, focus);
+    const memory = cleanString(req.body?.memory, 'memory', { max: LIMITS.maxMemory });
+    return analyst.analyze(records, focus, { lens: lensFrom(req.body), memory });
   }));
 
   router.post('/ask', handle(async (req) => {
-    const records = validateRecords(req.body?.records);
+    const records = recordsFor(req.body);
     const question = cleanString(req.body?.question, 'question', { max: LIMITS.maxQuestion, required: true });
-    return analyst.ask(records, validateInsights(req.body?.insights), validateHistory(req.body?.history), question);
+    return analyst.ask(records, validateInsights(req.body?.insights), validateHistory(req.body?.history), question, lensFrom(req.body));
   }));
 
   router.post('/challenge', handle(async (req) => {
-    const records = validateRecords(req.body?.records);
+    const records = recordsFor(req.body);
     const [insight] = validateInsights([req.body?.insight]);
     if (!insight?.title) throw new HttpError(400, 'Choose an insight to challenge.');
     const objection = cleanString(req.body?.objection, 'objection', { max: LIMITS.maxObjection, required: true });
@@ -223,15 +247,15 @@ export function createApiRouter(analyst, reviewStore, meta = {}) {
   }));
 
   router.post('/plan', handle(async (req) => {
-    const records = validateRecords(req.body?.records);
+    const records = recordsFor(req.body);
     const goals = cleanString(req.body?.goals, 'goals', { max: LIMITS.maxGoals });
-    return analyst.plan(records, validateInsights(req.body?.insights), goals);
+    return analyst.plan(records, validateInsights(req.body?.insights), goals, lensFrom(req.body));
   }));
 
   router.post('/story', handle(async (req) => {
-    const records = validateRecords(req.body?.records);
+    const records = recordsFor(req.body);
     const tone = cleanString(req.body?.tone, 'tone', { max: 20 });
-    return analyst.story(records, validateInsights(req.body?.insights), tone, validateTerms(req.body?.privateTerms));
+    return analyst.story(records, validateInsights(req.body?.insights), tone, validateTerms(req.body?.privateTerms), lensFrom(req.body));
   }));
 
   return router;

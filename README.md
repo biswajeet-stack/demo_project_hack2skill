@@ -19,6 +19,10 @@ A GenAI assistant that turns a person's or team's year into **honest, evidence-b
 | Challenge or reshape conclusions | **Challenge** any insight with your own context; Gemini re-examines the evidence and returns *upheld*, *revised* or *withdrawn*. |
 | Realistic plan for the year ahead | A quarterly plan sized to the capacity the year actually showed, with each commitment linked to the insight it responds to. |
 | Shareable story without private items | Mark sources or insights private and list words to redact. Private records, and insights citing them, are **removed before the prompt is built**, so Gemini never sees them. Output is redacted again. |
+| Different users, different questions (from user research) | **Lenses**: Personal, Engineering/IT, Sales, Marketing, People/HR, Leadership & Board. A lens changes what Gemini looks for, the suggested questions, what the plan emphasises and who the story is written for. The evidence rules never change. |
+| Memory is biased (peak-end, recency) | **Memory vs data**: optionally describe how you remember the year *before* seeing results; Rearview compares it with the records (matches / partly / differs / can't tell), with cited evidence. |
+| Plans fail on repeats | Analysis flags things that **recur without being resolved** (e.g. a retro action raised 6 times); the plan turns them into Q1 commitments or explicit "stop doing". |
+| Your files, not a template | Each uploaded file gets a **profile computed over all its rows** (type, entries, date range, top categories, totals). Adding your own file **replaces the sample year** automatically. |
 | Conversational assistant | **Rearview AI**: a chat (full page in step 3, plus a floating side panel on every step) with multi-turn memory, a typing indicator and suggested follow-ups. Data answers cite records; greetings and how-to replies are marked as conversation and aren't flagged as thin evidence. |
 | Story-style recap | **Rewind**: full-screen, auto-advancing story slides (brightest/toughest month, energy across the year, top pattern, turning point, blind spot, honest gaps, next year). Each slide downloads as a 1080×1920 PNG. Only shareable content is used: private items, money amounts and redacted words never appear. |
 | Visualization | Accessible SVG dashboard: energy by month, spend by month, scheduled hours, entries by source type, each with a data table. |
@@ -68,6 +72,10 @@ test/              node:test suites (parsers, evidence, API end-to-end, reports)
 - Parsing happens client-side, so raw files are never uploaded.
 - Code computes the **monthly aggregates** (spend, scheduled hours, counts), so the model never has to count and token use stays small.
 - **Context budget**: narrative records are kept first, and high-volume rows (expenses, calendar) are sampled evenly beyond 400 records; the sampling is disclosed to the model and the user.
+- **Upload once, reuse by id**: records are registered once (`POST /api/dataset`, content-hash id, in-memory LRU with TTL) and chat, challenge, plan and story requests send only the id: a chat message is ~1 KB instead of resending every record. The client re-registers only when the data changes, and transparently on a 409.
+- **Per-dataset memos**: the prompt context, id set and content hash are computed once per dataset, not per request.
+- **Fair sampling**: when a dataset exceeds the context budget, rows are sampled evenly *within each file*, with every file represented in proportion to its size, and the exact per-file sampling is disclosed to the model and the user.
+- **Lazy loading**: the Rewind and report/deck builders are loaded with dynamic `import()` only when first used.
 - **LRU cache** (SHA-256 key over the inputs) serves repeated identical requests without another model call.
 - gzip compression, static asset caching, and a fast Flash model with bounded output tokens.
 

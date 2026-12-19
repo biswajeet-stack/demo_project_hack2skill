@@ -360,6 +360,29 @@ input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color: var(--prim
 .ai-close { margin: 0; width: 2.2rem; height: 2.2rem; padding: 0; font-size: 1.4rem; line-height: 1; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
 @media (max-width: 600px) { .ai-drawer { inset: 0; width: 100%; border-radius: 0; } .ai-launcher span:last-child { display: none; } .ai-launcher { padding: .45rem; } }
 
+/* ---------- lens picker & memory check ---------- */
+.lens-picker { border: 0; padding: 0; margin: .6rem 0 .2rem; }
+.lens-picker legend { font-weight: 700; padding: 0; margin-bottom: .45rem; }
+.lens-picker legend .hint { display: block; font-weight: 400; }
+.lens-options { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.lens-option { display: flex; gap: .55rem; align-items: flex-start; margin: 0; padding: .6rem .75rem; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 400; }
+.lens-option:hover { border-color: var(--primary); }
+.lens-option:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
+.lens-option input { margin-top: .2rem; accent-color: var(--primary); }
+.lens-text { display: grid; line-height: 1.3; }
+.lens-text small { color: var(--muted); font-size: .8rem; }
+.memory-card { margin: 1rem 0; }
+.memory-quote { font-style: italic; color: var(--muted); margin: .4rem 0; }
+.verdict-matches { background: var(--success-soft); color: var(--success); border-color: transparent; }
+.verdict-partly { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+.verdict-differs { background: var(--pink-soft); color: var(--pink); border-color: transparent; }
+.verdict-cannot_tell { background: var(--surface-2); color: var(--muted); }
+
+/* ---------- typing reveal ---------- */
+.msg.is-typing { cursor: pointer; }
+.caret { display: inline-block; width: .5ch; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--primary); animation: caret-blink 1s steps(1) infinite; }
+@keyframes caret-blink { 50% { opacity: 0; } }
+
 /* ---------- upload progress ---------- */
 .upload-progress { margin-top: .9rem; }
 .upload-bar { height: .55rem; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--border); }

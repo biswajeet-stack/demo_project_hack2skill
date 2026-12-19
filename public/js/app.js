@@ -3,11 +3,15 @@
  * Raw files are parsed locally (parsers.js); only normalised records are sent.
  */
 import { parseFile, RECORD_TYPES } from './parsers.js';
-import { postJson, getJson, deleteJson } from './api.js';
+import { postJson, getJson, deleteJson, createDatasetClient } from './api.js';
 import { el, replaceChildren, downloadText, formatMonth } from './dom.js';
 import { buildDashboard } from './charts.js';
-import { reportContent, reportMarkdown, reportHtml, deckHtml } from './reports.js';
-import { buildRewindSlides, W as REWIND_W, H as REWIND_H } from './rewind.js';
+import { createChat } from './chat.js';
+import { createUploader } from './upload.js';
+import { createRewindPlayer } from './rewind-player.js';
+import { LENSES, DEFAULT_LENS } from './lenses.js';
+// reports.js and rewind.js are loaded on demand (dynamic import) the first time
+// someone exports or plays the Rewind, so the initial page load stays small.
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DEMO_FILES = [
@@ -18,12 +22,6 @@ const DEMO_FILES = [
   { name: 'gym-activity.csv' },
   { name: 'project-log.md' },
   { name: 'q2-retro.md' },
-];
-const SUGGESTED_QUESTIONS = [
-  'Which months drained me most, and why?',
-  'What was the biggest turning point of my year?',
-  'What did I say mattered but never made time for?',
-  'Draft a short LinkedIn post about my year',
 ];
 const KIND_LABEL = { pattern: 'Pattern', turning_point: 'Turning point', blind_spot: 'Blind spot' };
 
@@ -39,11 +37,19 @@ const state = {
   plan: null,
   challengeTarget: null,
   chatPending: false,
+  lens: DEFAULT_LENS,
+  demoFocus: '',
   savedReviewId: null,
   firebaseConfigured: false,
 };
 
 const $ = (id) => document.getElementById(id);
+
+// Records are uploaded once per change and then referenced by id.
+const data = createDatasetClient(() => ({
+  records: allRecords(),
+  signature: JSON.stringify(state.sources.map((s) => [s.key, s.type, s.private, s.records.length])),
+}));
 
 /* ---------- state helpers ---------- */
 
@@ -62,14 +68,14 @@ function insightsForApi() {
 }
 
 /** Parse a file into a source. Returns the number of entries added (0 if none). */
-function addSource(name, text, { type, isPrivate = false, quiet = false } = {}) {
+function addSource(name, text, { type, isPrivate = false, quiet = false, demo = false } = {}) {
   const records = parseFile(name, text, type);
   if (records.length === 0) {
     if (!quiet) announce(`No entries found in ${name}. Check the format and try again.`, true);
     return 0;
   }
   const withIds = records.map((r) => ({ ...r, id: `E${state.nextId++}` }));
-  state.sources.push({ key: crypto.randomUUID(), name, type: type ?? withIds[0].type, private: isPrivate, records: withIds });
+  state.sources.push({ key: crypto.randomUUID(), name, type: type ?? withIds[0].type, private: isPrivate, demo, records: withIds });
   invalidateResults();
   renderSources();
   if (!quiet) announce(`Added ${name}: ${withIds.length} entries.`, 'success');
@@ -80,7 +86,7 @@ function invalidateResults() {
   // Data changed, so previous AI results no longer describe it.
   if (state.analysis) announce('Your data changed. Run the analysis again to refresh insights.');
   state.analysis = null;
-  state.chat = [];
+  chat.reset();
   state.plan = null;
   state.story = null;
   setTabsEnabled(false);
@@ -229,7 +235,7 @@ function renderSources() {
   $('sources-card').hidden = !has;
   $('sources-empty').hidden = has;
   $('analyze-btn').disabled = !has;
-  updateLauncher();
+  chat.updateLauncher();
 
   replaceChildren($('sources-body'), state.sources.map((s) => {
     const typeId = `type-${s.key}`;
@@ -258,56 +264,17 @@ function renderSources() {
 }
 
 /**
- * Add several files at once with a visible per-file progress list.
- * The FileList is copied first: it is live, and resetting the input (done
- * right after selection) used to empty it after the first file.
+ * The sample year is only for trying the app. As soon as the user adds their
+ * own file or notes, the sample is removed so the analysis reads only their data.
  */
-async function handleFiles(fileList) {
-  const files = [...fileList];
-  if (!files.length) return;
-  const rows = files.map((file) => ({
-    file,
-    item: el('li', { class: 'upload-item pending' }, el('span', { class: 'upload-name' }, file.name), el('span', { class: 'upload-state' }, 'Waiting…')),
-  }));
-  $('upload-progress').hidden = false;
-  replaceChildren($('upload-list'), rows.map((r) => r.item));
-  let done = 0;
-  let added = 0;
-  const setRow = (r, cls, text) => {
-    r.item.className = `upload-item ${cls}`;
-    r.item.querySelector('.upload-state').textContent = text;
-  };
-  const progress = () => {
-    const pct = Math.round((done / files.length) * 100);
-    $('upload-bar-fill').style.width = `${pct}%`;
-    $('upload-bar-fill').parentElement.setAttribute('aria-valuenow', String(pct));
-    $('upload-summary').textContent = `Processing ${Math.min(done + 1, files.length)} of ${files.length} files…`;
-  };
-  announce(`Adding ${files.length} file${files.length === 1 ? '' : 's'}…`, 'busy');
-  progress();
-  for (const r of rows) {
-    if (r.file.size > MAX_FILE_BYTES) {
-      setRow(r, 'failed', 'Skipped: larger than 2 MB');
-    } else {
-      setRow(r, 'active', 'Reading…');
-      try {
-        const text = await r.file.text();
-        setRow(r, 'active', 'Finding entries…');
-        await new Promise((resolve) => setTimeout(resolve, 0)); // let the list repaint
-        const count = addSource(r.file.name, text, { quiet: true });
-        if (count) { setRow(r, 'done', `✓ ${count} entries`); added += 1; } else setRow(r, 'failed', 'No dated entries found');
-      } catch {
-        setRow(r, 'failed', 'Could not read this file');
-      }
-    }
-    done += 1;
-    progress();
-  }
-  const skipped = files.length - added;
-  $('upload-summary').textContent = `Done: ${added} of ${files.length} file${files.length === 1 ? '' : 's'} added${skipped ? `, ${skipped} skipped` : ''}.`;
-  announce(added
-    ? `Added ${added} file${added === 1 ? '' : 's'}${skipped ? ` (${skipped} skipped, see the list)` : ''}. Next: press "Analyse my year".`
-    : 'None of those files could be added. See the list under "Upload your files".', added ? 'success' : true);
+function removeSampleData() {
+  if (!state.sources.some((s) => s.demo)) return false;
+  state.sources = state.sources.filter((s) => !s.demo);
+  if ($('focus').value === state.demoFocus) $('focus').value = '';
+  state.demoFocus = '';
+  invalidateResults();
+  renderSources();
+  return true;
 }
 
 async function loadDemo() {
@@ -315,19 +282,57 @@ async function loadDemo() {
   state.nextId = 1;
   invalidateResults();
   const texts = await Promise.all(DEMO_FILES.map((f) => fetch(`demo/${f.name}`).then((r) => r.text())));
-  DEMO_FILES.forEach((f, i) => addSource(f.name, texts[i], { isPrivate: Boolean(f.private) }));
-  $('focus').value = 'Which months drained the team most, and what drove our biggest SaaS and agency wins?';
+  DEMO_FILES.forEach((f, i) => addSource(f.name, texts[i], { isPrivate: Boolean(f.private), quiet: true, demo: true }));
+  state.demoFocus = 'Which months drained the team most, and what drove our biggest wins?';
+  $('focus').value = state.demoFocus;
   announce(`Sample year loaded (PulseStack Media): ${allRecords().length} entries from ${DEMO_FILES.length} sources. "family-notes.md" is already marked private. Next: press "Analyse my year".`, 'success');
 }
 
 /* ---------- step 2: insights ---------- */
 
+const VERDICT_LABEL = {
+  matches: 'Your memory matches the data',
+  partly: 'Partly right',
+  differs: 'The records tell a different story',
+  cannot_tell: "The records can't say",
+};
+
+function renderMemoryCheck(mc) {
+  $('memory-card').hidden = !mc;
+  if (!mc) return;
+  replaceChildren($('memory-card'),
+    el('span', { class: 'eyebrow' }, 'Your memory vs the data'),
+    el('p', { class: 'memory-quote' }, `You remembered: “${mc.memory}”`),
+    el('p', {}, el('span', { class: `badge verdict-${mc.verdict}` }, VERDICT_LABEL[mc.verdict] ?? mc.verdict)),
+    el('p', {}, mc.detail),
+    mc.evidence?.length ? el('div', { class: 'insight-evidence' }, el('span', { class: 'muted' }, 'Evidence: '), evidenceChips(mc.evidence)) : null);
+}
+
+/* ---------- lenses (from the user research: each team reads its year differently) ---------- */
+
+function renderLenses() {
+  replaceChildren($('lens-options'), Object.entries(LENSES).map(([id, lens]) => el('label', { class: 'lens-option' },
+    el('input', { type: 'radio', name: 'lens', value: id, checked: state.lens === id, onchange: () => setLens(id) }),
+    el('span', { class: 'lens-text' }, el('strong', {}, lens.label), el('small', {}, lens.blurb)))));
+}
+
+function setLens(id) {
+  state.lens = id;
+  if (state.analysis) {
+    invalidateResults();
+    announce(`Lens changed to ${LENSES[id].label}. Press "Analyse my year" to read your data through it.`);
+  }
+  chat.render();
+}
+
 function renderAnalysis() {
   const a = state.analysis;
+  renderMemoryCheck(a.memoryCheck);
   $('summary').textContent = a.summary;
   const c = a.coverage;
   $('coverage-note').textContent = [
-    `Based on ${c.totalRecords} entries from ${c.sources.length} sources.`,
+    `Lens: ${LENSES[a.lens]?.label ?? LENSES[DEFAULT_LENS].label}.`,
+    `Based on ${c.totalRecords} entries from ${c.sources.length} of your files.`,
     c.emptyMonths.length ? `No data for ${c.emptyMonths.map(formatMonth).join(', ')}.` : '',
     c.undated ? `${c.undated} entries had no date.` : '',
     c.sampling,
@@ -394,7 +399,7 @@ async function submitChallenge(e) {
   const objection = $('objection').value.trim();
   if (!insight || !objection) return;
   await withBusy(e.submitter ?? $('challenge-form').querySelector('[type=submit]'), 'Re-examining evidence…', async () => {
-    const result = await postJson('/api/challenge', { records: allRecords(), insight, objection });
+    const result = await data.post('/api/challenge', { insight, objection });
     Object.assign(insight, result.insight, { challenge: { objection, verdict: result.verdict, response: result.response } });
     $('challenge-dialog').close();
     renderInsights();
@@ -402,108 +407,16 @@ async function submitChallenge(e) {
   });
 }
 
-/* ---------- step 3: Rearview AI (chat) ---------- */
+/* ---------- step 3: Rearview AI (chat, see chat.js) ---------- */
 
-// The same conversation is shown in two places: the full-page "Rearview AI"
-// step and the floating side panel available on every step.
-const CHAT_VIEWS = [
-  { log: 'chat-log', suggestions: 'suggestions', form: 'ask-form', input: 'question' },
-  { log: 'drawer-log', suggestions: 'drawer-suggestions', form: 'drawer-form', input: 'drawer-question' },
-];
-const WELCOME = "Hi, I'm Rearview AI. Ask me anything about your year: what drained you, what changed, what you might have missed. I answer from your records, cite them, and tell you plainly when the evidence is thin.";
-
-const avatar = () => el('span', { class: 'ai-avatar', 'aria-hidden': 'true' }, 'R');
-
-function chatBubble(m) {
-  if (m.role === 'user') {
-    return el('div', { class: 'msg-row user' }, el('div', { class: 'msg user' }, el('p', { class: 'msg-who' }, 'You'), el('p', {}, m.text)));
-  }
-  const isData = m.mode !== 'chat' && !m.welcome && !m.error;
-  return el('div', { class: 'msg-row assistant' }, avatar(),
-    el('div', { class: `msg assistant${m.error ? ' error' : ''}` },
-      el('p', { class: 'msg-who' }, isData && m.confidence ? `Rearview AI · ${m.confidence} confidence` : 'Rearview AI'),
-      (String(m.text ?? '').trim() || "I couldn't put an answer together for that. Try rephrasing, or ask about a specific month or topic.")
-        .split(/\n{2,}/).map((para) => el('p', {}, para)),
-      isData && m.evidenceNote ? el('p', { class: 'note warn' }, m.evidenceNote) : null,
-      isData && m.evidence?.length ? el('div', { class: 'insight-evidence' }, el('span', { class: 'muted' }, 'Sources: '), evidenceChips(m.evidence)) : null));
-}
-
-function renderChat() {
-  const messages = state.chat.length ? state.chat : [{ role: 'assistant', welcome: true, text: WELCOME }];
-  const last = state.chat.filter((m) => m.role === 'assistant' && !m.error).at(-1);
-  const questions = last?.followUps?.length ? last.followUps : SUGGESTED_QUESTIONS;
-  for (const view of CHAT_VIEWS) {
-    const log = $(view.log);
-    replaceChildren(log, messages.map(chatBubble),
-      state.chatPending ? el('div', { class: 'msg-row assistant' }, avatar(), el('div', { class: 'msg assistant typing', 'aria-label': 'Rearview AI is typing' }, el('span'), el('span'), el('span'))) : null);
-    replaceChildren($(view.suggestions), questions.map((q) => el('button', {
-      type: 'button', class: 'chip-toggle', disabled: state.chatPending, onclick: () => sendMessage(q),
-    }, q)));
-    log.scrollTop = log.scrollHeight;
-  }
-}
-
-async function sendMessage(text) {
-  const question = String(text ?? '').trim();
-  if (!question || state.chatPending) return;
-  if (!state.sources.length) { announce('Add some data first (step 1), then chat with Rearview AI about it.', true); return; }
-  const history = state.chat.filter((m) => !m.error).map(({ role, text: t }) => ({ role, text: t }));
-  state.chat.push({ role: 'user', text: question });
-  state.chatPending = true;
-  for (const view of CHAT_VIEWS) { $(view.input).value = ''; }
-  setChatBusy(true);
-  renderChat();
-  try {
-    const res = await postJson('/api/ask', { records: allRecords(), insights: insightsForApi(), history, question });
-    state.chat.push({ role: 'assistant', text: res.answer, ...res });
-  } catch (err) {
-    state.chat.push({ role: 'assistant', error: true, text: `Sorry, I couldn't answer that: ${err.message}` });
-  } finally {
-    state.chatPending = false;
-    setChatBusy(false);
-    renderChat();
-  }
-}
-
-function setChatBusy(busy) {
-  for (const view of CHAT_VIEWS) {
-    const btn = $(view.form).querySelector('button[type=submit]');
-    btn.disabled = busy;
-    btn.setAttribute('aria-busy', String(busy));
-  }
-}
-
-function newChat() {
-  state.chat = [];
-  renderChat();
-}
-
-function setDrawerOpen(open) {
-  $('ai-drawer').hidden = !open;
-  $('ai-launcher').setAttribute('aria-expanded', String(open));
-  document.body.classList.toggle('drawer-open', open);
-  if (open) { renderChat(); $('drawer-question').focus(); } else { $('ai-launcher').focus(); }
-}
-
-function updateLauncher() {
-  $('ai-launcher').hidden = state.sources.length === 0;
-  if (state.sources.length === 0 && !$('ai-drawer').hidden) setDrawerOpen(false);
-}
-
-function initChat() {
-  for (const view of CHAT_VIEWS) {
-    $(view.form).addEventListener('submit', (e) => { e.preventDefault(); sendMessage($(view.input).value); });
-    $(view.input).addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $(view.form).requestSubmit(); }
-    });
-  }
-  $('chat-new').addEventListener('click', newChat);
-  $('drawer-new').addEventListener('click', newChat);
-  $('ai-launcher').addEventListener('click', () => setDrawerOpen($('ai-drawer').hidden));
-  $('ai-close').addEventListener('click', () => setDrawerOpen(false));
-  $('ai-drawer').addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawerOpen(false); });
-  renderChat();
-}
+const chat = createChat({
+  state,
+  ask: (body) => data.post('/api/ask', { ...body, lens: state.lens }),
+  insights: insightsForApi,
+  questions: () => LENSES[state.lens].questions,
+  announce,
+  evidenceChips,
+});
 
 /* ---------- step 4: plan ---------- */
 
@@ -541,7 +454,7 @@ function renderPlan(plan) {
 async function submitPlan(e) {
   e.preventDefault();
   await withBusy(e.submitter, 'Building your plan…', async () => {
-    const plan = await postJson('/api/plan', { records: allRecords(), insights: insightsForApi(), goals: $('goals').value });
+    const plan = await data.post('/api/plan', { insights: insightsForApi(), goals: $('goals').value, lens: state.lens });
     state.plan = plan;
     renderPlan(plan);
     announce('Plan ready.', 'success');
@@ -558,8 +471,8 @@ async function submitStory(e) {
   e.preventDefault();
   const privateTerms = $('private-terms').value.split(',').map((t) => t.trim()).filter(Boolean);
   await withBusy(e.submitter, 'Writing your story…', async () => {
-    const { story, excluded } = await postJson('/api/story', {
-      records: allRecords(), insights: insightsForApi(), tone: $('tone').value, privateTerms,
+    const { story, excluded } = await data.post('/api/story', {
+      insights: insightsForApi(), tone: $('tone').value, privateTerms, lens: state.lens,
     });
     state.lastStory = storyToMarkdown(story);
     state.story = story;
@@ -579,8 +492,9 @@ async function submitStory(e) {
 
 const fileSlug = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'year-in-review';
 
-function buildExport(kind) {
+async function buildExport(kind) {
   if (!state.analysis) return;
+  const { reportContent, reportMarkdown, reportHtml, deckHtml } = await import('./reports.js');
   const title = $('report-title').value.trim() || 'My Year in Review';
   const shareable = $('report-shareable').checked;
   const content = reportContent({ analysis: state.analysis, plan: state.plan, story: state.story, records: allRecords(), shareable });
@@ -605,117 +519,27 @@ function buildExport(kind) {
   announce(msg, 'success');
 }
 
-/* ---------- Rewind: story-style recap ---------- */
+/* ---------- upload (see upload.js) ---------- */
 
-const rewind = { slides: [], index: 0 };
+const handleFiles = createUploader({ addSource, removeSampleData, announce, maxBytes: MAX_FILE_BYTES });
+
+/* ---------- Rewind (see rewind-player.js) ---------- */
 
 const privateTermsList = () => $('private-terms').value.split(',').map((t) => t.trim()).filter(Boolean);
 
-/** Parse our own SVG string into a node (no innerHTML; slide text is XML-escaped). */
-function svgNode(markup) {
-  const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
-  return document.importNode(doc.documentElement, true);
-}
-
-function setRewindPaused(paused) {
-  $('rewind-dialog').classList.toggle('paused', paused);
-  $('rewind-pause').textContent = paused ? 'Play' : 'Pause';
-}
-
-function showSlide(i) {
-  rewind.index = Math.max(0, Math.min(i, rewind.slides.length - 1));
-  const slide = rewind.slides[rewind.index];
-  replaceChildren($('rewind-stage'), svgNode(slide.svg));
-  // The active bar's fill animation drives auto-advance, so pausing the
-  // animation (CSS) also pauses the slideshow: one clock, no timers.
-  replaceChildren($('rewind-progress'), rewind.slides.map((_, n) => el('span', { class: `seg${n < rewind.index ? ' done' : ''}` },
-    n === rewind.index ? el('span', { class: 'fill', onanimationend: () => { if (rewind.index < rewind.slides.length - 1) showSlide(rewind.index + 1); else setRewindPaused(true); } }) : null)));
-  $('rewind-live').textContent = `Slide ${rewind.index + 1} of ${rewind.slides.length}: ${slide.label}`;
-}
-
-function openRewind() {
-  if (!state.analysis) return;
-  rewind.slides = buildRewindSlides({ analysis: state.analysis, plan: state.plan, records: allRecords(), privateTerms: privateTermsList() });
-  if (!rewind.slides.length) return;
-  setRewindPaused(false);
-  $('rewind-dialog').showModal();
-  showSlide(0);
-  $('rewind-next').focus();
-}
-
-function svgToPngDownload(svg, fileName) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = REWIND_W;
-      canvas.height = REWIND_H;
-      canvas.getContext('2d').drawImage(img, 0, 0, REWIND_W, REWIND_H);
-      canvas.toBlob((blob) => {
-        if (!blob) { reject(new Error('Could not create the image.')); return; }
-        const url = URL.createObjectURL(blob);
-        const a = el('a', { href: url, download: fileName });
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        resolve();
-      }, 'image/png');
-    };
-    img.onerror = () => reject(new Error('Could not render this slide as an image.'));
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  });
-}
-
-const slideFileName = (i) => `rearview-rewind-${String(i + 1).padStart(2, '0')}-${rewind.slides[i].id}.png`;
-
-async function downloadCurrentSlide() {
-  try { await svgToPngDownload(rewind.slides[rewind.index].svg, slideFileName(rewind.index)); }
-  catch (err) { $('rewind-live').textContent = err.message; }
-}
-
-async function downloadAllSlides() {
-  setRewindPaused(true);
-  try {
-    for (let i = 0; i < rewind.slides.length; i += 1) {
-      await svgToPngDownload(rewind.slides[i].svg, slideFileName(i));
-      await new Promise((r) => setTimeout(r, 350)); // browsers throttle rapid downloads
-    }
-    $('rewind-live').textContent = `Downloaded ${rewind.slides.length} images.`;
-  } catch (err) {
-    $('rewind-live').textContent = err.message;
-  }
-}
-
-function initRewind() {
-  $('rewind-btn').addEventListener('click', openRewind);
-  $('rewind-btn-report').addEventListener('click', openRewind);
-  $('rewind-next').addEventListener('click', () => (rewind.index < rewind.slides.length - 1 ? showSlide(rewind.index + 1) : setRewindPaused(true)));
-  $('rewind-prev').addEventListener('click', () => showSlide(rewind.index - 1));
-  $('rewind-pause').addEventListener('click', () => setRewindPaused(!$('rewind-dialog').classList.contains('paused')));
-  $('rewind-download').addEventListener('click', downloadCurrentSlide);
-  $('rewind-download-all').addEventListener('click', downloadAllSlides);
-  $('rewind-close').addEventListener('click', () => $('rewind-dialog').close());
-  $('rewind-dialog').addEventListener('close', () => replaceChildren($('rewind-stage')));
-  $('rewind-dialog').addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight') { e.preventDefault(); $('rewind-next').click(); }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); showSlide(rewind.index - 1); }
-    if (e.key === ' ' && !(e.target instanceof HTMLButtonElement && e.target.classList.contains('rewind-ctl'))) {
-      e.preventDefault();
-      setRewindPaused(!$('rewind-dialog').classList.contains('paused'));
-    }
-  });
-}
+const rewindPlayer = createRewindPlayer({
+  getInput: () => ({ analysis: state.analysis, plan: state.plan, records: allRecords(), privateTerms: privateTermsList() }),
+});
 
 /* ---------- analyse ---------- */
 
 async function submitAnalysis(e) {
   e.preventDefault();
   await withBusy($('analyze-btn'), 'Analysing your year…', async () => {
-    state.analysis = await postJson('/api/analyze', { records: allRecords(), focus: $('focus').value });
-    state.chat = [];
+    state.analysis = await data.post('/api/analyze', { focus: $('focus').value, memory: $('memory').value, lens: state.lens });
+    chat.reset();
     renderAnalysis();
-    renderChat();
+    chat.render();
     setTabsEnabled(true);
     selectTab($('tab-insights'));
     announce(`Analysis ready: ${state.analysis.insights.length} insights. Press "Play your Rewind" for your year in story slides, or explore the charts below.`, 'success');
@@ -811,13 +635,15 @@ async function openSavedReview(id) {
     state.sources = Array.isArray(review.sources) ? review.sources : [];
     state.nextId = allRecords().length + 1;
     state.analysis = review.analysis;
+    state.lens = LENSES[review.analysis?.lens] ? review.analysis.lens : DEFAULT_LENS;
+    renderLenses();
     state.plan = review.plan ?? null;
     state.story = review.story ?? null;
     state.chat = Array.isArray(review.chat) ? review.chat : [];
     $('report-title').value = review.title || 'My 2026 Year in Review';
     renderSources();
     renderAnalysis();
-    renderChat();
+    chat.render();
     if (state.plan) renderPlan(state.plan);
     if (state.story) {
       state.lastStory = storyToMarkdown(state.story);
@@ -852,8 +678,9 @@ async function removeSavedReview(id, title) {
 function init() {
   initTabs();
   setTabsEnabled(false);
-  initRewind();
-  initChat();
+  renderLenses();
+  rewindPlayer.init();
+  chat.init();
   renderSources();
   checkStatusAndReviews();
 
@@ -865,6 +692,7 @@ function init() {
 
   $('paste-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    removeSampleData();
     const name = $('paste-name').value.trim() || `pasted-notes-${state.sources.length + 1}.md`;
     addSource(name.endsWith('.md') || name.endsWith('.txt') ? name : `${name}.md`, $('paste-text').value);
     e.target.reset();

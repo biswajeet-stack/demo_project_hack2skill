@@ -11,6 +11,7 @@ export const LIMITS = Object.freeze({
   maxQuestion: 1000,
   maxObjection: 1500,
   maxGoals: 2000,
+  maxMemory: 1000,
   maxHistoryTurns: 6,
   maxInsights: 40,
   maxTerms: 30,

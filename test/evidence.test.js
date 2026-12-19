@@ -87,3 +87,30 @@ test('validateRecords sanitises and rejects bad input', () => {
   assert.throws(() => validateRecords([{ id: 'E1' }, { id: 'E1' }]), /duplicate/);
   assert.throws(() => validateRecords([{ id: '<script>' }]), HttpError);
 });
+
+test('selectRecords represents every source file in proportion to its size', () => {
+  const big = Array.from({ length: 600 }, (_, i) => rec(`E${i + 1}`, '2026-03-01', 'activity', { source: 'sales.csv' }));
+  const small = Array.from({ length: 30 }, (_, i) => rec(`E${i + 601}`, '2026-04-01', 'activity', { source: 'hr.csv' }));
+  const notes = Array.from({ length: 20 }, (_, i) => rec(`E${i + 631}`, '2026-05-01', 'journal', { source: 'journal.md' }));
+  const { selected, perSource } = selectRecords([...big, ...small, ...notes], 400);
+  assert.equal(selected.length, 400);
+  assert.equal(selected.filter((r) => r.source === 'journal.md').length, 20, 'narrative kept whole');
+  const hr = selected.filter((r) => r.source === 'hr.csv').length;
+  assert.ok(hr >= 18 && hr <= 20, `small file keeps its share (got ${hr})`);
+  assert.deepEqual(perSource.map((p) => p.source).sort(), ['hr.csv', 'sales.csv']);
+  assert.match(buildContext([...big, ...small, ...notes], { maxRecords: 400 }).sampling, /sales\.csv: \d+ of 600/);
+});
+
+test('every uploaded file gets a profile computed over all its rows', () => {
+  const rows = [
+    rec('E1', '2026-01-05', 'activity', { source: 'deals.csv', category: 'Enterprise', amount: 100 }),
+    rec('E2', '2026-03-09', 'activity', { source: 'deals.csv', category: 'SMB', amount: 20 }),
+    rec('E3', '2026-02-01', 'activity', { source: 'deals.csv', category: 'Enterprise', amount: 50 }),
+    rec('E4', '2026-02-02', 'calendar', { source: 'cal.ics', durationMin: 90 }),
+  ];
+  const files = buildAggregates(rows).files;
+  const deals = files.find((f) => f.source === 'deals.csv');
+  assert.deepEqual([deals.entries, deals.from, deals.to, deals.amountTotal], [3, '2026-01-05', '2026-03-09', 170]);
+  assert.deepEqual(deals.topCategories[0], { name: 'Enterprise', count: 2 });
+  assert.equal(files.find((f) => f.source === 'cal.ics').hoursTotal, 1.5);
+});

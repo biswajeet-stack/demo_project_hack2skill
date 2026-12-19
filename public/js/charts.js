@@ -184,8 +184,8 @@ export function buildDashboard(analysis, fmt) {
   const charts = [];
   if (analysis.months.length) {
     charts.push(lineChart({
-      title: 'Team Energy & Momentum by Month',
-      subtitle: '1 = draining crunch · 5 = energising peak momentum',
+      title: 'Energy by month',
+      subtitle: '1 = draining · 5 = energising, scored from your notes and workload',
       unit: 'out of 5',
       min: 1,
       max: 5,
@@ -196,8 +196,8 @@ export function buildDashboard(analysis, fmt) {
   }
   if (monthly.some((m) => m.spend > 0)) {
     charts.push(barChart({
-      title: 'Spending by Month',
-      subtitle: 'Total tracked expenses (ads, contractors, infra)',
+      title: 'Spending by month',
+      subtitle: 'Total of the amounts in your expense files',
       unit: 'spent',
       variant: 'b',
       data: monthly.map((m) => ({ label: short(m.month), value: Math.round(m.spend) })),
@@ -206,8 +206,8 @@ export function buildDashboard(analysis, fmt) {
   }
   if (monthly.some((m) => m.scheduledHours > 0)) {
     charts.push(barChart({
-      title: 'Scheduled Hours by Month',
-      subtitle: 'Calendar meetings & logged work blocks',
+      title: 'Calendar time by month',
+      subtitle: 'Hours of meetings and scheduled blocks in your calendar files',
       unit: 'hours',
       variant: 'c',
       data: monthly.map((m) => ({ label: short(m.month), value: Math.round(m.scheduledHours) })),
@@ -215,8 +215,8 @@ export function buildDashboard(analysis, fmt) {
     }));
   }
   charts.push(barChart({
-    title: 'Records by Source Type',
-    subtitle: 'Where your evidence comes from (journals, CSVs, calendar)',
+    title: 'Where your evidence comes from',
+    subtitle: 'Entries per type of file you uploaded',
     unit: 'entries',
     variant: 'a',
     wide: charts.length % 2 === 1,

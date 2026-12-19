@@ -47,6 +47,16 @@ export const analysisSchema = {
       },
     },
     gaps: { type: Type.ARRAY, items: str('Where the data is missing or too thin to judge.') },
+    memoryCheck: {
+      type: Type.OBJECT,
+      description: 'Only when the user described how they remember their year: their memory compared with the records.',
+      properties: {
+        verdict: { type: Type.STRING, enum: ['matches', 'partly', 'differs', 'cannot_tell'] },
+        detail: str('Two to four sentences: where memory and records agree and differ, citing ids inline like [E12].'),
+        evidence,
+      },
+      required: ['verdict', 'detail', 'evidence'],
+    },
   },
   required: ['summary', 'insights', 'months', 'gaps'],
 };

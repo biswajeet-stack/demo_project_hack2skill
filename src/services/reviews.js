@@ -10,38 +10,47 @@
  * @property {(id: string) => Promise<boolean>} remove
  */
 import crypto from 'node:crypto';
-import { initializeApp, applicationDefault, cert, getApps } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
 import { HttpError } from '../lib/errors.js';
 
 const COLLECTION = 'reviews';
 
 /**
  * Create a Firestore-backed ReviewStore using Firebase Admin SDK.
- * Uses FIREBASE_SERVICE_ACCOUNT_JSON on serverless hosts (e.g. Vercel), or
- * Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS locally,
- * or the attached service account on Cloud Run / App Hosting).
+ * Lazily loads `firebase-admin` on first use so serverless cold starts stay fast
+ * and never crash when credentials are absent.
  *
  * @param {{projectId: string, serviceAccountJson?: string}} config
  * @returns {ReviewStore}
  */
 export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
-  const credential = serviceAccountJson
-    ? cert(JSON.parse(serviceAccountJson))
-    : applicationDefault();
-  const app = getApps().length > 0
-    ? getApps()[0]
-    : initializeApp({
-      credential,
-      ...(projectId ? { projectId } : {}),
-    });
+  let colPromise = null;
 
-  const db = getFirestore(app);
-  const col = db.collection(COLLECTION);
+  function getCollection() {
+    if (!colPromise) {
+      colPromise = (async () => {
+        const [{ initializeApp, applicationDefault, cert, getApps }, { getFirestore }] = await Promise.all([
+          import('firebase-admin/app'),
+          import('firebase-admin/firestore'),
+        ]);
+        const credential = serviceAccountJson
+          ? cert(JSON.parse(serviceAccountJson))
+          : applicationDefault();
+        const app = getApps().length > 0
+          ? getApps()[0]
+          : initializeApp({
+            credential,
+            ...(projectId ? { projectId } : {}),
+          });
+        return getFirestore(app).collection(COLLECTION);
+      })();
+    }
+    return colPromise;
+  }
 
   return {
     isConfigured: true,
     async list() {
+      const col = await getCollection();
       const snap = await col.orderBy('updatedAt', 'desc').limit(50).get();
       return snap.docs.map((doc) => {
         const d = doc.data();
@@ -59,12 +68,14 @@ export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
     },
 
     async get(id) {
+      const col = await getCollection();
       const snap = await col.doc(id).get();
       if (!snap.exists) return null;
       return { id: snap.id, ...snap.data() };
     },
 
     async save(review) {
+      const col = await getCollection();
       const id = review.id || crypto.randomBytes(8).toString('hex');
       const now = new Date().toISOString();
       const doc = {
@@ -80,6 +91,7 @@ export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
     },
 
     async remove(id) {
+      const col = await getCollection();
       const ref = col.doc(id);
       const snap = await ref.get();
       if (!snap.exists) return false;

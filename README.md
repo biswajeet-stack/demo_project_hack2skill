@@ -74,6 +74,10 @@ test/              node:test suites (parsers, evidence, API end-to-end, reports)
 - **Upload once, reuse by id**: records are registered once (`POST /api/dataset`, content-hash id, in-memory LRU with TTL) and chat, challenge, plan and story requests send only the id: a chat message is ~1 KB instead of resending every record. The client re-registers only when the data changes, and transparently on a 409.
 - **Per-dataset memos**: the prompt context, id set and content hash are computed once per dataset, not per request.
 - **Fair sampling**: when a dataset exceeds the context budget, rows are sampled evenly *within each file*, with every file represented in proportion to its size, and the exact per-file sampling is disclosed to the model and the user.
+- **Token-lean prompts**: each file is listed once with a short key and, for CSVs, its column names once; rows then carry only the key and their values (no repeated file or column names). On the 11-file sample dataset this makes the records sent to Gemini about 36% smaller for the same information.
+- **Right-sized model output**: each operation has its own output budget (analysis 8K tokens, plan 4K, chat/challenge/story 2K), so short answers are faster and cheaper.
+- **Session cache**: verified sign-ins are remembered for 5 minutes (bounded LRU), so page loads don't each make a round trip to Firebase.
+- **Client memoisation**: flattened records and the evidence index are rebuilt only when the data changes, and records are only serialised when they need registering.
 - **Lazy loading**: the Rewind and report/deck builders are loaded with dynamic `import()` only when first used.
 - **LRU cache** (SHA-256 key over the inputs) serves repeated identical requests without another model call.
 - gzip compression, static asset caching, and a fast Flash model with bounded output tokens.

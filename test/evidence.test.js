@@ -114,3 +114,23 @@ test('every uploaded file gets a profile computed over all its rows', () => {
   assert.deepEqual(deals.topCategories[0], { name: 'Enterprise', count: 2 });
   assert.equal(files.find((f) => f.source === 'cal.ics').hoursTotal, 1.5);
 });
+
+test('prompt context lists each file and its columns once, rows carry only values', async () => {
+  const { csvToRecords } = await import('../public/js/parsers.js');
+  const rows = csvToRecords('date,account,amount_usd,notes\n2026-01-05,Acme,1200,"Renewal; urgent: yes"\n2026-02-07,Globex,800,', { source: '01_sales_crm_deals_2026.csv', type: 'activity' })
+    .map((r, i) => ({ ...r, id: `E${i + 1}`, private: false }));
+  const ctx = buildContext(rows);
+  assert.deepEqual(ctx.files, [{ key: 'S1', name: '01_sales_crm_deals_2026.csv', columns: ['date', 'account', 'amount_usd', 'notes'] }]);
+  assert.equal(ctx.records[0].s, 'S1');
+  assert.equal(ctx.records[0].t, '2026-01-05 | Acme | 1200 | Renewal; urgent: yes', 'values containing separators survive');
+  assert.equal(ctx.records[0].id, 'E1');
+  assert.equal(ctx.records[0].a, 1200);
+  const verbose = JSON.stringify(rows.map((r) => ({ id: r.id, date: r.date, type: r.type, source: r.source, text: r.text })));
+  assert.ok(JSON.stringify(ctx.records).length < verbose.length * 0.85, 'rows should be clearly smaller than the verbose form');
+});
+
+test('narrative records keep their text unchanged', () => {
+  const ctx = buildContext([rec('E1', '2026-01-01', 'journal', { text: 'Felt tired: worked late; skipped gym' })]);
+  assert.equal(ctx.records[0].t, 'Felt tired: worked late; skipped gym');
+  assert.equal(ctx.files[0].columns, undefined);
+});

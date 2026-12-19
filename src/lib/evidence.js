@@ -149,14 +149,97 @@ export function selectRecords(records, maxRecords = DEFAULT_MAX_CONTEXT_RECORDS)
   return { selected, omitted: records.length - selected.length, perSource };
 }
 
-/** Strip fields the model does not need, to save tokens. */
-function compact(r) {
-  const out = { id: r.id, date: r.date, type: r.type, source: r.source, text: r.text };
-  if (r.amount !== undefined) out.amount = r.amount;
-  if (r.category) out.category = r.category;
-  if (r.durationMin !== undefined) out.durationMin = r.durationMin;
+/* ---------- token-lean prompt encoding ---------- */
+
+const HEADER_KEY = /^[\w .()/#%-]{1,40}$/;
+
+/** Column names of a CSV-derived record ("a: 1; b: 2" → ["a", "b"]), or null. */
+function columnsOf(text) {
+  const parts = String(text ?? '').split('; ');
+  if (parts.length < 2) return null;
+  const keys = parts.map((p) => (p.includes(': ') ? p.slice(0, p.indexOf(': ')) : p.endsWith(':') ? p.slice(0, -1) : null));
+  return keys.every((k) => k !== null && HEADER_KEY.test(k)) ? keys : null;
+}
+
+/**
+ * A file's columns: the most common column list across its first rows (ties →
+ * shortest), so a value that happens to contain "; x: " can't invent a column.
+ */
+function fileColumns(rows) {
+  const counts = new Map();
+  for (const r of rows.slice(0, 25)) {
+    const cols = columnsOf(r.text);
+    if (cols) counts.set(cols.join('\u0000'), (counts.get(cols.join('\u0000')) ?? 0) + 1);
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0];
+  return best ? best[0].split('\u0000') : null;
+}
+
+/** Index of "; col: " after pos, also matching an empty value at the very end ("; col:"). */
+function findColumn(t, col, pos) {
+  const idx = t.indexOf(`; ${col}: `, pos);
+  if (idx !== -1) return idx;
+  const tail = `; ${col}:`;
+  return t.endsWith(tail) && t.length - tail.length >= pos ? t.length - tail.length : -1;
+}
+
+/**
+ * "a: 1; b: 2" with columns [a, b] → "1 | 2". Walks the known column prefixes in
+ * order (values may themselves contain "; " or ": "). Returns null if the text
+ * does not follow the columns, so the original text is sent instead.
+ */
+export function stripColumns(text, columns) {
+  const t = String(text ?? '');
+  if (!t.startsWith(`${columns[0]}: `)) return null;
+  const values = [];
+  let pos = columns[0].length + 2;
+  for (let i = 0; i < columns.length; i += 1) {
+    const last = i === columns.length - 1;
+    const next = last ? -1 : findColumn(t, columns[i + 1], pos);
+    if (!last && next === -1) {
+      values.push(t.slice(pos)); // text was clipped before this column
+      return values.join(' | ');
+    }
+    values.push(last ? t.slice(pos) : t.slice(pos, next));
+    if (!last) pos = next + columns[i + 1].length + 4;
+  }
+  return values.map((v) => v.trim()).join(' | ');
+}
+
+/**
+ * Compact legend for the prompt: each file gets a short key (S1, S2…) and, for
+ * CSV files, its column names once. Rows then carry only the key and their
+ * values instead of repeating the file name and every column name on every
+ * row: far fewer tokens for the same information.
+ */
+function fileLegend(records) {
+  const bySource = new Map();
+  for (const r of records) {
+    if (!bySource.has(r.source)) bySource.set(r.source, []);
+    bySource.get(r.source).push(r);
+  }
+  const legend = new Map();
+  for (const [source, rows] of bySource) {
+    const columns = fileColumns(rows);
+    const fits = columns && rows.filter((x) => stripColumns(x.text, columns) !== null).length >= rows.length * 0.8;
+    legend.set(source, { key: `S${legend.size + 1}`, name: source, ...(fits ? { columns } : {}) });
+  }
+  return legend;
+}
+
+/** One record in compact form (short keys, explained by FORMAT_NOTE). */
+function compact(r, legend) {
+  const file = legend.get(r.source);
+  const values = file?.columns ? stripColumns(r.text, file.columns) : null;
+  const out = { id: r.id, d: r.date, s: file?.key ?? r.source, t: values ?? r.text };
+  if (r.type !== 'note') out.k = r.type;
+  if (r.amount !== undefined) out.a = r.amount;
+  if (r.category) out.c = r.category;
+  if (r.durationMin !== undefined) out.m = r.durationMin;
   return out;
 }
+
+export const FORMAT_NOTE = 'Each record: id (cite this), d=date, s=file key (see files), t=text, k=kind, a=amount, c=category, m=minutes. For files with "columns", t lists that row\'s values in column order, separated by " | ".';
 
 /**
  * Build the JSON block placed inside the prompt.
@@ -165,12 +248,15 @@ function compact(r) {
  */
 export function buildContext(records, { maxRecords } = {}) {
   const { selected, omitted, perSource } = selectRecords(records, maxRecords);
+  const legend = fileLegend(selected);
   return {
     aggregates: buildAggregates(records),
     sampling: omitted > 0
       ? `${omitted} of ${records.length} records were omitted for length; rows were sampled evenly within each file (${perSource.map((p) => `${p.source}: ${p.shown} of ${p.total}`).join('; ')}). Aggregates cover all records. Treat counts from sampled files as approximate.`
       : 'All records included.',
-    records: selected.map(compact),
+    format: FORMAT_NOTE,
+    files: [...legend.values()],
+    records: selected.map((r) => compact(r, legend)),
   };
 }
 

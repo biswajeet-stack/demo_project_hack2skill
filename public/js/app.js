@@ -49,20 +49,32 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+/** Cheap fingerprint of the current data: changes when a file, type or private flag changes. */
+const sourcesSignature = () => JSON.stringify(state.sources.map((s) => [s.key, s.type, s.private, s.records.length]));
+
 // Records are uploaded once per change and then referenced by id.
-const data = createDatasetClient(() => ({
-  records: allRecords(),
-  signature: JSON.stringify(state.sources.map((s) => [s.key, s.type, s.private, s.records.length])),
-}));
+const data = createDatasetClient({ signature: sourcesSignature, records: allRecords });
 
 /* ---------- state helpers ---------- */
 
+// Flattened records and the id index are rebuilt only when the data changes,
+// not on every render, request or evidence lookup.
+let recordsMemo = { signature: null, list: [], index: new Map() };
+function memoRecords() {
+  const signature = sourcesSignature();
+  if (recordsMemo.signature !== signature) {
+    const list = state.sources.flatMap((s) => s.records.map((r) => ({ ...r, private: s.private })));
+    recordsMemo = { signature, list, index: new Map(list.map((r) => [r.id, r])) };
+  }
+  return recordsMemo;
+}
+
 function allRecords() {
-  return state.sources.flatMap((s) => s.records.map((r) => ({ ...r, private: s.private })));
+  return memoRecords().list;
 }
 
 function recordIndex() {
-  return new Map(allRecords().map((r) => [r.id, r]));
+  return memoRecords().index;
 }
 
 function insightsForApi() {

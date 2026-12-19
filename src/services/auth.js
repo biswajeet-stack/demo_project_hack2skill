@@ -18,6 +18,7 @@
  */
 import crypto from 'node:crypto';
 import { HttpError } from '../lib/errors.js';
+import { LruCache } from '../lib/cache.js';
 
 const TOOLKIT_BASE = 'https://identitytoolkit.googleapis.com/v1';
 
@@ -210,6 +211,31 @@ export function createMemoryAuthClient() {
     },
     async verifyToken(idToken) {
       return tokens.get(idToken) ?? null;
+    },
+  };
+}
+
+/**
+ * Remember verified sessions for a few minutes, so page loads and API calls
+ * don't each make a network round trip to Firebase to re-check the same token.
+ * Only successful checks are cached; the cache is bounded (LRU + TTL).
+ * @param {AuthClient} client
+ * @param {{ttlMs?: number, maxEntries?: number}} [opts]
+ * @returns {AuthClient}
+ */
+export function withSessionCache(client, { ttlMs = 5 * 60 * 1000, maxEntries = 500 } = {}) {
+  if (!client?.isConfigured) return client;
+  const cache = new LruCache({ ttlMs, maxEntries });
+  return {
+    ...client,
+    async verifyToken(idToken) {
+      if (!idToken) return null;
+      const key = crypto.createHash('sha256').update(String(idToken)).digest('hex');
+      const hit = cache.get(key);
+      if (hit) return hit;
+      const user = await client.verifyToken(idToken);
+      if (user) cache.set(key, user);
+      return user;
     },
   };
 }

@@ -4,7 +4,7 @@
  * inject a fake model.
  *
  * @typedef {Object} AiClient
- * @property {(req: {system: string, prompt: string, schema: object, temperature?: number}) => Promise<any>} generateJson
+ * @property {(req: {system: string, prompt: string, schema: object, temperature?: number, maxOutputTokens?: number}) => Promise<any>} generateJson
  */
 import { GoogleGenAI } from '@google/genai';
 import { HttpError } from '../lib/errors.js';
@@ -20,7 +20,7 @@ export function createGeminiClient(config) {
 
   const fallbackModels = ['gemini-3.1-flash-lite'].filter((m) => m !== config.model);
 
-  async function callOnce({ system, prompt, schema, temperature, model }) {
+  async function callOnce({ system, prompt, schema, temperature, maxOutputTokens, model }) {
     const response = await sdk.models.generateContent({
       model,
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -29,18 +29,18 @@ export function createGeminiClient(config) {
         responseMimeType: 'application/json',
         responseSchema: schema,
         temperature,
-        maxOutputTokens: 8192,
+        maxOutputTokens,
       },
     });
     return JSON.parse(response.text ?? '');
   }
 
   return {
-    async generateJson({ system, prompt, schema, temperature = 0.4 }) {
+    async generateJson({ system, prompt, schema, temperature = 0.4, maxOutputTokens = 8192 }) {
       const candidates = [config.model, ...fallbackModels];
       for (const model of candidates) {
         try {
-          return await callOnce({ system, prompt, schema, temperature, model });
+          return await callOnce({ system, prompt, schema, temperature, maxOutputTokens, model });
         } catch (err) {
           // 404 = model id not found or retired: fall back instead of failing every request.
           const retryable = err instanceof SyntaxError || err?.status === 404 || err?.status === 429 || err?.status >= 500;

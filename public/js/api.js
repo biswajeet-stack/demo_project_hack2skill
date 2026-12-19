@@ -76,17 +76,19 @@ export function deleteJson(path) {
  * records. If the server no longer has the dataset (restart or expiry) it
  * answers 409 and we register again and retry once.
  *
- * @param {() => {records: any[], signature: string}} getData
+ * @param {{signature: () => string, records: () => any[]}} source
+ *   `signature` is cheap and checked on every call; `records` is only built
+ *   when the data actually changed and needs registering.
  */
-export function createDatasetClient(getData) {
+export function createDatasetClient({ signature: getSignature, records: getRecords }) {
   let registered = { signature: null, id: null };
   let pending = null;
 
   async function ensureId(force = false) {
-    const { records, signature } = getData();
+    const signature = getSignature();
     if (!force && registered.signature === signature && registered.id) return registered.id;
     if (!pending) {
-      pending = postJson('/api/dataset', { records })
+      pending = postJson('/api/dataset', { records: getRecords() })
         .then(({ datasetId }) => { registered = { signature, id: datasetId }; return datasetId; })
         .finally(() => { pending = null; });
     }

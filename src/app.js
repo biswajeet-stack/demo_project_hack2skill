@@ -11,7 +11,7 @@ import { rateLimit } from 'express-rate-limit';
 import { createApiRouter } from './routes/api.js';
 import { createAnalyst } from './services/analyst.js';
 import { missingFirebaseStore } from './services/reviews.js';
-import { missingAuthClient } from './services/auth.js';
+import { missingAuthClient, withSessionCache } from './services/auth.js';
 import { HttpError } from './lib/errors.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -34,6 +34,7 @@ export function createApp({
   model = '',
   rateLimitPerMinute = 30,
 }) {
+  authClient = withSessionCache(authClient);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Cloud Run sits behind one proxy hop.

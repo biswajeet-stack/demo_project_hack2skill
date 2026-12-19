@@ -11,6 +11,13 @@ import * as schemas from './schemas.js';
 
 export const STORY_TONES = Object.freeze(['reflective', 'upbeat', 'professional', 'candid']);
 const MONTH_PATTERN = /^\d{4}-\d{2}$/;
+/**
+ * Output budget per operation: enough for each schema, no more. A chat reply
+ * or challenge verdict needs a fraction of a full-year analysis, and smaller
+ * budgets mean faster, cheaper calls.
+ */
+export const OUTPUT_TOKENS = Object.freeze({ analyze: 8192, plan: 4096, ask: 2048, challenge: 2048, story: 2048 });
+
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(n) || 3)));
 
 /** Replace inline [E12] citations that do not exist with [?]. */
@@ -54,6 +61,7 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
         system: prompts.BASE_SYSTEM,
         prompt: prompts.analysisPrompt(context, focus, memory),
         schema: schemas.analysisSchema,
+        maxOutputTokens: OUTPUT_TOKENS.analyze,
       });
       const known = idsOf(records);
       const insights = (raw.insights ?? []).map((insight, i) => ({
@@ -99,6 +107,7 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
         system: prompts.BASE_SYSTEM,
         prompt: prompts.askPrompt(contextOf(records), insights, history, question),
         schema: schemas.answerSchema,
+        maxOutputTokens: OUTPUT_TOKENS.ask,
         temperature: 0.3,
       });
       const known = idsOf(records);
@@ -120,6 +129,7 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
         system: prompts.BASE_SYSTEM,
         prompt: prompts.challengePrompt(contextOf(records), insight, objection),
         schema: schemas.challengeSchema,
+        maxOutputTokens: OUTPUT_TOKENS.challenge,
         temperature: 0.3,
       });
       const verdict = ['upheld', 'revised', 'withdrawn'].includes(raw.verdict) ? raw.verdict : 'upheld';
@@ -144,6 +154,7 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
         system: prompts.BASE_SYSTEM,
         prompt: prompts.planPrompt(contextOf(records), insights, goals),
         schema: schemas.planSchema,
+        maxOutputTokens: OUTPUT_TOKENS.plan,
       });
       const known = idsOf(records);
       const insightIds = new Set(insights.map((i) => i.id));
@@ -187,6 +198,7 @@ export function createAnalyst({ ai, cache = new LruCache() }) {
       system: prompts.BASE_SYSTEM,
       prompt: prompts.storyPrompt(buildContext(publicRecords), publicInsights, safeTone),
       schema: schemas.storySchema,
+        maxOutputTokens: OUTPUT_TOKENS.story,
       temperature: 0.7,
     }));
 

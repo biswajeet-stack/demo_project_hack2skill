@@ -21,9 +21,9 @@ export function analysisPrompt(context, focus) {
   return `${block('data', context)}
 
 Analyse this year. Produce:
-- 6 to 10 insights across three kinds: "pattern" (recurring behaviour), "turning_point" (a moment after which something changed), "blind_spot" (something the data shows that the person may not have noticed, e.g. stated priorities vs. where time or money actually went).
+- 4 to 6 crisp, high-signal insights (2–3 sentences each) across three kinds: "pattern" (recurring behaviour), "turning_point" (a moment after which something changed), "blind_spot" (something the data shows that the person may not have noticed, e.g. stated priorities vs. where time or money actually went).
 - An energy score for every month that has data (1 draining … 5 energising), based on tone of notes, workload and spend. If a month has no narrative evidence, give it 3 and say "insufficient data" in the label.
-- A list of data gaps.
+- A short list of data gaps.
 ${focus ? `The user especially wants to understand: "${focus}"` : ''}`;
 }
 

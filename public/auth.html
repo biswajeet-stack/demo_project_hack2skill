@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in or create an account for Year-in-Review Analyst.">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign In — Year-in-Review Analyst</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/auth.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div>
+        <h1><a href="/" class="brand-link">Year-in-Review Analyst</a></h1>
+        <p class="tagline">Sign in with Firebase Authentication to keep your saved reviews tied to your account.</p>
+      </div>
+      <a href="/" class="secondary nav-link">Back to app</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap auth-wrap" tabindex="-1">
+    <div id="auth-status" class="status" role="status" aria-live="polite"></div>
+
+    <div class="card auth-card">
+      <div class="auth-switch" role="tablist" aria-label="Authentication mode">
+        <button id="mode-login" class="tab" role="tab" aria-selected="true" aria-controls="form-login" type="button">Sign in</button>
+        <button id="mode-signup" class="tab" role="tab" aria-selected="false" aria-controls="form-signup" tabindex="-1" type="button">Create account</button>
+      </div>
+
+      <form id="form-login" class="auth-form" role="tabpanel" aria-labelledby="mode-login">
+        <label for="login-email">Email address</label>
+        <input id="login-email" type="email" autocomplete="email" required placeholder="you@company.com">
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" required minlength="6" placeholder="Your password">
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+
+      <form id="form-signup" class="auth-form" role="tabpanel" aria-labelledby="mode-signup" hidden>
+        <label for="signup-name">Your name (optional)</label>
+        <input id="signup-name" type="text" autocomplete="name" maxlength="80" placeholder="e.g. Biswajeet">
+        <label for="signup-email">Email address</label>
+        <input id="signup-email" type="email" autocomplete="email" required placeholder="you@company.com">
+        <label for="signup-password">Password (min 6 characters)</label>
+        <input id="signup-password" type="password" autocomplete="new-password" required minlength="6" placeholder="Create a password">
+        <button type="submit" class="primary">Create account</button>
+      </form>
+
+      <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+
+      <button id="guest-btn" type="button" class="secondary full-width">Continue as Guest (Firebase Anonymous Auth)</button>
+      <p class="hint auth-hint">Prefer not to sign in? You can go straight back to the app and analyse your year immediately.</p>
+    </div>
+  </main>
+</body>
+</html>

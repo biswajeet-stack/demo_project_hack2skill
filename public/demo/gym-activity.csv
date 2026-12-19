@@ -1,14 +1,23 @@
-date,activity,duration_minutes
-2026-01-06,Gym - strength,60
-2026-01-08,Gym - strength,55
-2026-01-13,Gym - cardio,45
-2026-01-20,Gym - strength,60
-2026-01-27,Gym - strength,60
-2026-02-03,Gym - cardio,40
-2026-02-12,Gym - strength,50
-2026-04-26,Long walk,120
-2026-07-01,Hiking,240
-2026-07-03,Hiking,300
-2026-11-12,Gym - strength,45
-2026-11-26,Gym - strength,50
-2026-12-08,Gym - class,60
+date,activity,category,duration_minutes,notes
+2026-01-09,SaaS product roadmap sprint,Product,180,High energy kickoff
+2026-01-23,Outbound LinkedIn & sales calls,Sales,150,Strong reply rate
+2026-02-07,Unbilled GA4/CRM client debug,Client Ops,240,Draining scope creep
+2026-02-20,Automated reporting dashboard build,Product,210,Saved AMs 6h/week
+2026-03-05,Overlapping launch war-room,Client Ops,300,Late evening crunch
+2026-03-19,Emergency ad creative overhaul,Marketing,260,ROAS slipped to 2.1x
+2026-03-27,Enterprise pitch & demo prep,Sales,180,Closed Northstar Logistics
+2026-04-12,Churn post-mortem & client audit,Client Ops,140,Tightened qualification
+2026-04-25,Strategy reset workshop,Leadership,180,Cut low-margin favors
+2026-05-10,Productized sprint packaging,Sales,160,Cleaner scoping
+2026-05-24,RevOps onboarding automation,Operations,190,Onboarding down to 9d
+2026-06-13,Deep-work SaaS feature sprint,Product,220,Best calm week since Jan
+2026-07-11,Self-serve SEO audit tool launch,Marketing,170,Organic demos jumped
+2026-07-24,Partner webinar live event,Marketing,120,19 qualified demos
+2026-08-08,Billing bug incident recovery,Engineering,270,Exposed PTO single-point risk
+2026-08-22,Async Loom & runbook rollout,Operations,150,Live calls down 38%
+2026-09-10,AI campaign brief launch sprint,Product,240,64% account adoption
+2026-09-24,Agency partner referral calls,Sales,120,Zero-CAC pipeline
+2026-10-16,Q4 ABM campaign launch,Marketing,180,Upsold add-on sprints
+2026-10-29,Annual renewal QBR reviews,Sales,160,5 renewals at +12% price
+2026-11-12,Cyber Week campaign monitoring,Marketing,150,Zero weekend fire drills
+2026-12-03,2027 hiring & roadmap planning,Leadership,180,Hiring CS Lead in Q1

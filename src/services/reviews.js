@@ -1,0 +1,149 @@
+/**
+ * Cloud Firestore repository for saved year-in-review snapshots.
+ * Other modules depend only on the `ReviewStore` interface, so tests can
+ * inject an in-memory fake store.
+ *
+ * @typedef {Object} ReviewStore
+ * @property {() => Promise<any[]>} list
+ * @property {(id: string) => Promise<any|null>} get
+ * @property {(review: object) => Promise<any>} save
+ * @property {(id: string) => Promise<boolean>} remove
+ */
+import crypto from 'node:crypto';
+import { initializeApp, applicationDefault, cert, getApps } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { HttpError } from '../lib/errors.js';
+
+const COLLECTION = 'reviews';
+
+/**
+ * Create a Firestore-backed ReviewStore using Firebase Admin SDK.
+ * Uses FIREBASE_SERVICE_ACCOUNT_JSON on serverless hosts (e.g. Vercel), or
+ * Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS locally,
+ * or the attached service account on Cloud Run / App Hosting).
+ *
+ * @param {{projectId: string, serviceAccountJson?: string}} config
+ * @returns {ReviewStore}
+ */
+export function createFirestoreReviewStore({ projectId, serviceAccountJson }) {
+  const credential = serviceAccountJson
+    ? cert(JSON.parse(serviceAccountJson))
+    : applicationDefault();
+  const app = getApps().length > 0
+    ? getApps()[0]
+    : initializeApp({
+      credential,
+      ...(projectId ? { projectId } : {}),
+    });
+
+  const db = getFirestore(app);
+  const col = db.collection(COLLECTION);
+
+  return {
+    isConfigured: true,
+    async list() {
+      const snap = await col.orderBy('updatedAt', 'desc').limit(50).get();
+      return snap.docs.map((doc) => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          title: String(d.title ?? 'Untitled Review'),
+          createdAt: String(d.createdAt ?? ''),
+          updatedAt: String(d.updatedAt ?? ''),
+          insightCount: Number(d.insightCount ?? 0),
+          sourceCount: Number(d.sourceCount ?? 0),
+          hasPlan: Boolean(d.plan),
+          hasStory: Boolean(d.story),
+        };
+      });
+    },
+
+    async get(id) {
+      const snap = await col.doc(id).get();
+      if (!snap.exists) return null;
+      return { id: snap.id, ...snap.data() };
+    },
+
+    async save(review) {
+      const id = review.id || crypto.randomBytes(8).toString('hex');
+      const now = new Date().toISOString();
+      const doc = {
+        ...review,
+        id,
+        createdAt: review.createdAt || now,
+        updatedAt: now,
+        insightCount: Array.isArray(review.analysis?.insights) ? review.analysis.insights.length : 0,
+        sourceCount: Array.isArray(review.sources) ? review.sources.length : 0,
+      };
+      await col.doc(id).set(doc);
+      return doc;
+    },
+
+    async remove(id) {
+      const ref = col.doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) return false;
+      await ref.delete();
+      return true;
+    },
+  };
+}
+
+/** Used when Firebase credentials/project are not configured yet. */
+export const missingFirebaseStore = {
+  isConfigured: false,
+  async list() {
+    throw new HttpError(503, 'Firebase Firestore is not configured. Set FIREBASE_PROJECT_ID and Google Cloud credentials.');
+  },
+  async get() {
+    throw new HttpError(503, 'Firebase Firestore is not configured. Set FIREBASE_PROJECT_ID and Google Cloud credentials.');
+  },
+  async save() {
+    throw new HttpError(503, 'Firebase Firestore is not configured. Set FIREBASE_PROJECT_ID and Google Cloud credentials.');
+  },
+  async remove() {
+    throw new HttpError(503, 'Firebase Firestore is not configured. Set FIREBASE_PROJECT_ID and Google Cloud credentials.');
+  },
+};
+
+/** In-memory ReviewStore for offline tests. */
+export function createMemoryReviewStore() {
+  const items = new Map();
+  return {
+    isConfigured: true,
+    async list() {
+      return [...items.values()]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map((d) => ({
+          id: d.id,
+          title: d.title,
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt,
+          insightCount: d.insightCount,
+          sourceCount: d.sourceCount,
+          hasPlan: Boolean(d.plan),
+          hasStory: Boolean(d.story),
+        }));
+    },
+    async get(id) {
+      return items.get(id) ?? null;
+    },
+    async save(review) {
+      const id = review.id || crypto.randomBytes(8).toString('hex');
+      const now = new Date().toISOString();
+      const doc = {
+        ...review,
+        id,
+        createdAt: review.createdAt || now,
+        updatedAt: now,
+        insightCount: Array.isArray(review.analysis?.insights) ? review.analysis.insights.length : 0,
+        sourceCount: Array.isArray(review.sources) ? review.sources.length : 0,
+      };
+      items.set(id, doc);
+      return doc;
+    },
+    async remove(id) {
+      return items.delete(id);
+    },
+  };
+}

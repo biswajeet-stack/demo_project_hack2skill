@@ -7,17 +7,33 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { createApiRouter } from './routes/api.js';
 import { createAnalyst } from './services/analyst.js';
+import { missingFirebaseStore } from './services/reviews.js';
+import { missingAuthClient } from './services/auth.js';
 import { HttpError } from './lib/errors.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 /**
- * @param {{ai: import('./services/gemini.js').AiClient, rateLimitPerMinute?: number}} deps
+ * @param {{
+ *   ai: import('./services/gemini.js').AiClient,
+ *   reviewStore?: import('./services/reviews.js').ReviewStore & {isConfigured?: boolean},
+ *   authClient?: import('./services/auth.js').AuthClient,
+ *   aiConfigured?: boolean,
+ *   model?: string,
+ *   rateLimitPerMinute?: number,
+ * }} deps
  */
-export function createApp({ ai, rateLimitPerMinute = 30 }) {
+export function createApp({
+  ai,
+  reviewStore = missingFirebaseStore,
+  authClient = missingAuthClient,
+  aiConfigured = true,
+  model = '',
+  rateLimitPerMinute = 30,
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Cloud Run sits behind one proxy hop.
@@ -50,7 +66,7 @@ export function createApp({ ai, rateLimitPerMinute = 30 }) {
     legacyHeaders: false,
     message: { error: 'Too many requests. Please wait a minute and try again.' },
   }));
-  app.use('/api', createApiRouter(createAnalyst({ ai })));
+  app.use('/api', createApiRouter(createAnalyst({ ai }), reviewStore, { aiConfigured, model, authClient }));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 
   app.use(express.static(PUBLIC_DIR, { maxAge: '1h', index: 'index.html' }));

@@ -5,6 +5,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
+import { createMemoryReviewStore } from '../src/services/reviews.js';
+import { createMemoryAuthClient } from '../src/services/auth.js';
 
 const calls = [];
 const fakeAi = {
@@ -37,7 +39,14 @@ const records = [
 let server;
 let base;
 before(async () => {
-  server = createApp({ ai: fakeAi, rateLimitPerMinute: 1000 }).listen(0);
+  server = createApp({
+    ai: fakeAi,
+    reviewStore: createMemoryReviewStore(),
+    authClient: createMemoryAuthClient(),
+    aiConfigured: true,
+    model: 'gemini-3.5-flash',
+    rateLimitPerMinute: 1000,
+  }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -106,4 +115,64 @@ test('serves the app with security headers', async () => {
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal(res.headers.get('x-powered-by'), null);
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
+});
+
+test('reports status without leaking secrets', async () => {
+  const res = await fetch(`${base}/api/status`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body, { aiConfigured: true, firebaseConfigured: true, authConfigured: true, model: 'gemini-3.5-flash' });
+});
+
+test('supports signup, login, guest auth, cookie check and logout', async () => {
+  assert.equal((await fetch(`${base}/auth.html`)).status, 200);
+
+  const badEmail = await post('/api/auth/signup', { email: 'not-an-email', password: 'password123' });
+  assert.equal(badEmail.status, 400);
+
+  const signupRes = await post('/api/auth/signup', { email: 'founder@pulsestack.test', password: 'password123', displayName: 'Alex' });
+  assert.equal(signupRes.status, 200);
+  const cookie = signupRes.headers.get('set-cookie').split(';')[0];
+  assert.match(cookie, /^yr_token=/);
+
+  const meBody = await (await fetch(`${base}/api/auth/me`, { headers: { Cookie: cookie } })).json();
+  assert.equal(meBody.user.email, 'founder@pulsestack.test');
+  assert.equal(meBody.user.displayName, 'Alex');
+
+  const wrongPw = await post('/api/auth/login', { email: 'founder@pulsestack.test', password: 'wrong' });
+  assert.equal(wrongPw.status, 401);
+
+  const guestRes = await post('/api/auth/guest', {});
+  assert.equal(guestRes.status, 200);
+  assert.equal((await guestRes.json()).user.isAnonymous, true);
+
+  const logoutRes = await post('/api/auth/logout', {});
+  assert.equal(logoutRes.status, 200);
+  assert.match(logoutRes.headers.get('set-cookie'), /Max-Age=0/);
+});
+
+test('saves, lists, loads and deletes reviews', async () => {
+  const saveRes = await post('/api/reviews', {
+    title: 'My 2026 Review',
+    sources: [{ name: 'journal.md', type: 'journal', private: false, records }],
+    analysis: { summary: 'Good year', insights: [{ id: 'I1', title: 'Crunch', evidence: ['E1'] }], months: [], gaps: [] },
+  });
+  assert.equal(saveRes.status, 200);
+  const saved = await saveRes.json();
+  assert.ok(saved.id);
+  assert.equal(saved.insightCount, 1);
+
+  const listBody = await (await fetch(`${base}/api/reviews`)).json();
+  assert.equal(listBody.reviews.length, 1);
+  assert.equal(listBody.reviews[0].title, 'My 2026 Review');
+
+  const loaded = await (await fetch(`${base}/api/reviews/${saved.id}`)).json();
+  assert.equal(loaded.analysis.summary, 'Good year');
+
+  assert.equal((await fetch(`${base}/api/reviews/bad!id`)).status, 400);
+  assert.equal((await post('/api/reviews', { title: 'No analysis' })).status, 400);
+
+  const delRes = await fetch(`${base}/api/reviews/${saved.id}`, { method: 'DELETE' });
+  assert.equal(delRes.status, 200);
+  assert.equal((await fetch(`${base}/api/reviews/${saved.id}`)).status, 404);
 });

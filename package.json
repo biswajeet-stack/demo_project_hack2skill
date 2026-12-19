@@ -16,6 +16,7 @@
     "compression": "^1.8.2",
     "express": "^4.22.3",
     "express-rate-limit": "^8.7.6",
+    "firebase-admin": "^14.7.0",
     "helmet": "^9.0.0"
   },
   "devDependencies": {

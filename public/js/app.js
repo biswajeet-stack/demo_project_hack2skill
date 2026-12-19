@@ -3,7 +3,7 @@
  * Raw files are parsed locally (parsers.js); only normalised records are sent.
  */
 import { parseFile, RECORD_TYPES } from './parsers.js';
-import { postJson } from './api.js';
+import { postJson, getJson, deleteJson } from './api.js';
 import { el, replaceChildren, downloadText, formatMonth } from './dom.js';
 import { buildDashboard } from './charts.js';
 import { reportContent, reportMarkdown, reportHtml, deckHtml } from './reports.js';
@@ -19,10 +19,10 @@ const DEMO_FILES = [
   { name: 'q2-retro.md' },
 ];
 const SUGGESTED_QUESTIONS = [
-  'Which months drained me most, and why?',
-  'What gave me energy this year?',
-  'Where did my time go versus what I said mattered?',
-  'What did I start but not finish?',
+  'Which months drained the team most, and why?',
+  'What drove our biggest MRR and retention gains?',
+  'Where did ad spend or time leak without return?',
+  'What blind spots hurt our margins or delivery?',
 ];
 const KIND_LABEL = { pattern: 'Pattern', turning_point: 'Turning point', blind_spot: 'Blind spot' };
 
@@ -37,6 +37,8 @@ const state = {
   story: null,
   plan: null,
   challengeTarget: null,
+  savedReviewId: null,
+  firebaseConfigured: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -217,8 +219,8 @@ async function loadDemo() {
   invalidateResults();
   const texts = await Promise.all(DEMO_FILES.map((f) => fetch(`demo/${f.name}`).then((r) => r.text())));
   DEMO_FILES.forEach((f, i) => addSource(f.name, texts[i], { isPrivate: Boolean(f.private) }));
-  $('focus').value = 'Which months drained me most, and why?';
-  announce(`Demo year loaded: ${allRecords().length} entries from ${DEMO_FILES.length} sources. "family-notes.md" is pre-marked private.`);
+  $('focus').value = 'Which months drained the team most, and what drove our biggest SaaS and agency wins?';
+  announce(`B2B SaaS & Agency demo loaded (PulseStack Media): ${allRecords().length} entries from ${DEMO_FILES.length} sources. "family-notes.md" (board & compensation notes) is pre-marked private.`);
 }
 
 /* ---------- step 2: insights ---------- */
@@ -444,11 +446,127 @@ async function submitAnalysis(e) {
   });
 }
 
+/* ---------- Firebase Firestore save / load ---------- */
+
+async function checkStatusAndReviews() {
+  try {
+    const [status, auth] = await Promise.all([
+      getJson('/api/status'),
+      getJson('/api/auth/me').catch(() => ({ user: null })),
+    ]);
+    state.firebaseConfigured = Boolean(status.firebaseConfigured);
+    $('saved-reviews-section').hidden = !state.firebaseConfigured;
+    $('save-review-btn').hidden = !state.firebaseConfigured;
+
+    if (auth?.user) {
+      const label = auth.user.isAnonymous ? 'Guest' : (auth.user.displayName || auth.user.email);
+      $('auth-user').textContent = label;
+      $('auth-user').hidden = false;
+      $('logout-btn').hidden = false;
+      $('auth-link').hidden = true;
+    } else {
+      $('auth-user').hidden = true;
+      $('logout-btn').hidden = true;
+      $('auth-link').hidden = false;
+    }
+
+    if (!status.aiConfigured) {
+      announce('Tip: Add your GEMINI_API_KEY in .env and restart the server to run live AI analysis.');
+    }
+    if (state.firebaseConfigured) await loadSavedReviews();
+  } catch {
+    // Status endpoint optional in degraded mode.
+  }
+}
+
+async function loadSavedReviews() {
+  if (!state.firebaseConfigured) return;
+  try {
+    const { reviews } = await getJson('/api/reviews');
+    $('saved-reviews-empty').hidden = reviews.length > 0;
+    replaceChildren($('saved-reviews-list'), reviews.map((r) => el('li', {},
+      el('p', {}, el('strong', {}, r.title), ` · ${r.insightCount} insight(s) · ${r.sourceCount} source(s)`),
+      el('p', { class: 'muted' }, [
+        r.updatedAt ? `Updated ${r.updatedAt.slice(0, 10)}` : '',
+        r.hasPlan ? 'Plan' : '',
+        r.hasStory ? 'Story' : '',
+      ].filter(Boolean).join(' · ')),
+      el('div', { class: 'actions' },
+        el('button', { type: 'button', class: 'secondary', onclick: () => openSavedReview(r.id) }, 'Load'),
+        el('button', { type: 'button', class: 'link-button', 'aria-label': `Delete ${r.title}`, onclick: () => removeSavedReview(r.id, r.title) }, 'Delete')))));
+  } catch (err) {
+    announce(err.message, true);
+  }
+}
+
+async function saveCurrentReview() {
+  if (!state.analysis) return;
+  const title = $('report-title').value.trim() || 'My 2026 Year in Review';
+  await withBusy($('save-review-btn'), 'Saving…', async () => {
+    const saved = await postJson('/api/reviews', {
+      id: state.savedReviewId ?? undefined,
+      title,
+      sources: state.sources,
+      analysis: state.analysis,
+      plan: state.plan,
+      story: state.story,
+      chat: state.chat,
+    });
+    state.savedReviewId = saved.id;
+    await loadSavedReviews();
+    announce(`Saved "${saved.title}" to Cloud Firestore.`);
+  });
+}
+
+async function openSavedReview(id) {
+  try {
+    const review = await getJson(`/api/reviews/${encodeURIComponent(id)}`);
+    state.savedReviewId = review.id;
+    state.sources = Array.isArray(review.sources) ? review.sources : [];
+    state.nextId = allRecords().length + 1;
+    state.analysis = review.analysis;
+    state.plan = review.plan ?? null;
+    state.story = review.story ?? null;
+    state.chat = Array.isArray(review.chat) ? review.chat : [];
+    $('report-title').value = review.title || 'My 2026 Year in Review';
+    renderSources();
+    renderAnalysis();
+    renderChat();
+    if (state.plan) renderPlan(state.plan);
+    if (state.story) {
+      state.lastStory = storyToMarkdown(state.story);
+      replaceChildren($('story-output'),
+        el('h3', {}, state.story.title),
+        el('p', { class: 'muted' }, state.story.subtitle),
+        state.story.sections.map((s) => [el('h4', {}, s.heading), el('p', {}, s.body)]),
+        el('p', { class: 'closing' }, state.story.closing));
+      $('story-actions').hidden = false;
+    }
+    setTabsEnabled(true);
+    selectTab($('tab-insights'));
+    announce(`Loaded "${review.title}" from Cloud Firestore.`);
+  } catch (err) {
+    announce(err.message, true);
+  }
+}
+
+async function removeSavedReview(id, title) {
+  try {
+    await deleteJson(`/api/reviews/${encodeURIComponent(id)}`);
+    if (state.savedReviewId === id) state.savedReviewId = null;
+    await loadSavedReviews();
+    announce(`Deleted "${title}".`);
+  } catch (err) {
+    announce(err.message, true);
+  }
+}
+
 /* ---------- wiring ---------- */
 
 function init() {
   initTabs();
   renderSources();
+  checkStatusAndReviews();
 
   $('file-input').addEventListener('change', (e) => { handleFiles(e.target.files); e.target.value = ''; });
   const zone = document.querySelector('.dropzone');
@@ -489,6 +607,18 @@ function init() {
   $('build-report').addEventListener('click', () => buildExport('html'));
   $('build-deck').addEventListener('click', () => buildExport('deck'));
   $('build-md').addEventListener('click', () => buildExport('md'));
+  $('save-review-btn').addEventListener('click', saveCurrentReview);
+  $('logout-btn').addEventListener('click', async () => {
+    try {
+      await postJson('/api/auth/logout', {});
+      $('auth-user').hidden = true;
+      $('logout-btn').hidden = true;
+      $('auth-link').hidden = false;
+      announce('Signed out.');
+    } catch (err) {
+      announce(err.message, true);
+    }
+  });
 }
 
 init();

@@ -1,27 +1,38 @@
-date,description,category,amount
-2026-01-02,Gym annual membership,Health,480.00
-2026-01-15,Groceries,Food,92.40
-2026-01-20,Books (Deep Work + 2 more),Learning,46.00
-2026-02-06,Groceries,Food,88.10
-2026-02-22,Food delivery,Takeout,31.50
-2026-03-03,Food delivery,Takeout,28.90
-2026-03-09,Food delivery,Takeout,34.20
-2026-03-14,Food delivery,Takeout,29.75
-2026-03-21,Food delivery,Takeout,41.00
-2026-03-28,Energy drinks bulk,Food,36.00
-2026-04-02,Food delivery,Takeout,33.10
-2026-04-08,Food delivery,Takeout,27.60
-2026-04-15,Food delivery,Takeout,38.40
-2026-04-22,Food delivery,Takeout,30.25
-2026-04-29,Taxi home late,Transport,24.00
-2026-05-17,Launch dinner contribution,Social,60.00
-2026-06-05,Online course (unused),Learning,129.00
-2026-06-29,Mountain cabin,Travel,640.00
-2026-07-14,Groceries,Food,95.30
-2026-08-12,Groceries,Food,90.80
-2026-09-10,Leadership book,Learning,22.00
-2026-09-24,Food delivery,Takeout,26.40
-2026-10-11,Groceries,Food,97.20
-2026-11-06,Books,Learning,31.00
-2026-11-20,Groceries,Food,93.60
-2026-12-05,Gym class pack,Health,75.00
+date,description,category,amount,duration_minutes
+2026-01-05,AWS & Vercel SaaS hosting,Infrastructure,840,0
+2026-01-12,LinkedIn Ads outbound test,Marketing,3200,0
+2026-01-18,Google Search Ads (high intent),Marketing,2800,0
+2026-01-25,Analytics & CRM stack (HubSpot/Mixpanel),Software,690,0
+2026-02-05,AWS & Vercel SaaS hosting,Infrastructure,890,0
+2026-02-12,LinkedIn Ads retargeting,Marketing,3600,0
+2026-02-20,Freelance tracking engineer (unbilled fix),Contractors,1400,0
+2026-03-05,AWS & Vercel SaaS hosting,Infrastructure,960,0
+2026-03-11,Google Search Ads (pushed despite rising CAC),Marketing,4900,0
+2026-03-18,Video ad creative rush production,Marketing,2600,0
+2026-03-26,Enterprise proposal design contractor,Contractors,1800,0
+2026-04-05,AWS & Vercel SaaS hosting,Infrastructure,940,0
+2026-04-12,LinkedIn Ads (paused low-ROAS sets),Marketing,2400,0
+2026-04-24,Team Q2 reset offsite & lunch,Team,1150,0
+2026-05-05,AWS & Vercel SaaS hosting,Infrastructure,980,0
+2026-05-15,RevOps automation contractor,Contractors,2900,0
+2026-05-22,Google Search Ads (optimized keywords),Marketing,2300,0
+2026-06-05,AWS & Vercel SaaS hosting,Infrastructure,1020,0
+2026-06-14,Content & SEO writer retainer,Marketing,1900,0
+2026-06-21,Analytics & CRM stack,Software,720,0
+2026-07-05,AWS & Vercel SaaS hosting,Infrastructure,1080,0
+2026-07-16,Co-hosted webinar platform & promo,Marketing,1250,0
+2026-07-24,Self-serve audit tool UI design,Contractors,1600,0
+2026-08-05,AWS & Vercel SaaS hosting,Infrastructure,1140,0
+2026-08-12,On-call monitoring & incident tooling,Software,480,0
+2026-08-22,Google Search Ads (brand + high-intent only),Marketing,2100,0
+2026-09-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1520,0
+2026-09-14,Partner referral enablement kit,Marketing,850,0
+2026-09-26,B2B SaaS founder conference travel,Events,2200,0
+2026-10-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1640,0
+2026-10-15,Q4 LinkedIn ABM campaign,Marketing,3100,0
+2026-10-28,Annual contract legal review,Operations,950,0
+2026-11-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1710,0
+2026-11-12,Black Friday creative sprint assets,Marketing,1800,0
+2026-11-28,Team appreciation & Q4 bonus pool,Team,2500,0
+2026-12-05,AWS & Vercel SaaS hosting + AI API usage,Infrastructure,1760,0
+2026-12-10,Annual SaaS tooling renewals,Software,1450,0

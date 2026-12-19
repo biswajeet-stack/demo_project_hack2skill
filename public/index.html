@@ -14,9 +14,16 @@
   <a class="skip-link" href="#main">Skip to main content</a>
 
   <header class="site-header">
-    <div class="wrap">
-      <h1>Year-in-Review Analyst</h1>
-      <p class="tagline">Honest, evidence-backed reflection on your year, powered by Gemini. Every insight links to the records behind it.</p>
+    <div class="wrap header-row">
+      <div>
+        <h1>Year-in-Review Analyst</h1>
+        <p class="tagline">Honest, evidence-backed reflection on your year, powered by Gemini. Every insight links to the records behind it.</p>
+      </div>
+      <div id="auth-bar" class="auth-bar" aria-live="polite">
+        <a id="auth-link" href="/auth.html" class="secondary nav-link">Sign in</a>
+        <span id="auth-user" class="badge" hidden></span>
+        <button id="logout-btn" type="button" class="link-button" hidden>Sign out</button>
+      </div>
     </div>
   </header>
 
@@ -36,12 +43,28 @@
 
     <!-- 1. DATA -->
     <section id="panel-data" class="panel" role="tabpanel" aria-labelledby="tab-data">
-      <h2>Bring your year</h2>
-      <p>Add journal notes, calendar exports (.ics), expense or activity CSVs, project logs or retrospectives. Files are parsed <strong>in your browser</strong>; only the extracted text is sent for analysis, and nothing is stored on the server.</p>
+      <div class="hero-card">
+        <div>
+          <h2>Turn your company's year into honest insights</h2>
+          <p class="lead">Drop in weekly logs, calendar exports, ad-spend CSVs, or team retrospectives. Gemini finds what drove growth, what drained your team, and what blind spots to fix next year — with every claim linked to real evidence.</p>
+        </div>
+        <ol class="howto" aria-label="How it works">
+          <li><strong>1. Add data</strong> — upload files or load the B2B SaaS &amp; Agency demo</li>
+          <li><strong>2. Analyse</strong> — get charts, patterns, turning points &amp; blind spots</li>
+          <li><strong>3. Act &amp; share</strong> — challenge conclusions, build a plan &amp; redact private notes</li>
+        </ol>
+      </div>
 
       <div class="input-grid">
+        <div class="card card-highlight">
+          <span class="badge">Quick Start</span>
+          <h3>Try the B2B SaaS &amp; Agency demo</h3>
+          <p>Loads a realistic 2026 year for <strong>PulseStack Media</strong> (weekly leadership log, expenses, ad &amp; delivery hours, calendar, Q2 retro, project log, plus 1 confidential board note pre-marked private).</p>
+          <button id="demo-btn" type="button" class="primary">Load demo year</button>
+        </div>
+
         <div class="card">
-          <h3>Upload files</h3>
+          <h3>Upload your files</h3>
           <label class="dropzone" for="file-input">
             <span>Drop files here or <span class="link-like">browse</span></span>
             <span class="hint">.md, .txt, .csv, .ics (up to 2 MB each)</span>
@@ -50,20 +73,14 @@
         </div>
 
         <div class="card">
-          <h3>Paste notes</h3>
+          <h3>Paste quick notes</h3>
           <form id="paste-form">
-            <label for="paste-name">Name</label>
-            <input id="paste-name" type="text" maxlength="80" placeholder="e.g. Team retro notes" autocomplete="off">
+            <label for="paste-name">Source name</label>
+            <input id="paste-name" type="text" maxlength="80" placeholder="e.g. Q4 agency retro notes" autocomplete="off">
             <label for="paste-text">Notes (start entries with a date, e.g. "2026-03-14")</label>
-            <textarea id="paste-text" rows="4" required></textarea>
+            <textarea id="paste-text" rows="4" required placeholder="2026-06-15 Moved retainers to productized sprints; margins jumped."></textarea>
             <button type="submit" class="secondary">Add notes</button>
           </form>
-        </div>
-
-        <div class="card">
-          <h3>No data handy?</h3>
-          <p>Load a realistic sample year (journal, calendar, expenses, gym log, project log, retro) to try every feature.</p>
-          <button id="demo-btn" type="button" class="secondary">Load demo year</button>
         </div>
       </div>
 
@@ -83,6 +100,12 @@
         <input id="focus" type="text" maxlength="300" placeholder="e.g. Why did I feel so tired in the second half?">
         <button id="analyze-btn" type="submit" class="primary" disabled>Analyse my year</button>
       </form>
+
+      <div id="saved-reviews-section" class="card" hidden>
+        <h3 id="saved-reviews-heading">Saved reviews (Cloud Firestore)</h3>
+        <p id="saved-reviews-empty" class="muted">No saved reviews yet.</p>
+        <ul id="saved-reviews-list" class="evidence-list" aria-labelledby="saved-reviews-heading"></ul>
+      </div>
     </section>
 
     <!-- 2. INSIGHTS -->
@@ -90,6 +113,10 @@
       <h2>What your year shows</h2>
       <p id="summary" class="lead"></p>
       <p id="coverage-note" class="note"></p>
+
+      <div class="actions">
+        <button type="button" id="save-review-btn" class="secondary" hidden>Save to Firebase</button>
+      </div>
 
       <h3>Your year in charts</h3>
       <div id="dashboard" class="dashboard"></div>

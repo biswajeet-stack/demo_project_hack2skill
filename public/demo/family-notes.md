@@ -1,7 +1,13 @@
-# Family notes (private)
+# Confidential Board, Pricing & Compensation Notes (Private)
 
-2026-03-15 Dad's hospital appointment moved again. Spent the evening on the phone with my sister Meera sorting logistics.
+## January 2026
+2026-01-15 Private board note: discussed extending cash runway buffer to 9 months before considering any Series A outreach. Agreed to keep founder salary flat until 60k MRR.
 
-2026-06-02 Helped Meera move apartments. Tense weekend but we talked properly for the first time in a while.
+## April 2026
+2026-04-14 Confidential client dispute: legacy client ApexCart threatened legal review over missed ROAS target before we agreed to a partial $2,200 goodwill credit. Do not include in public story.
 
-2026-10-04 Dad is doing better. Relief. Visited for his birthday.
+## July 2026
+2026-07-18 Received an unsolicited inbound acquisition feeler from Meridian Digital Group valuing the SaaS line at 4.2x ARR. Decided not to pursue now, keep confidential from the wider team.
+
+## October 2026
+2026-10-30 Private compensation memo: approved 14% retention raise for lead engineer Rohan and $4,500 performance bonus pool for Q4 delivery team.

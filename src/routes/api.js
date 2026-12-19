@@ -8,12 +8,158 @@ import {
   LIMITS, cleanString, validateHistory, validateInsights, validateRecords, validateTerms,
 } from '../lib/validate.js';
 
+const REVIEW_ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const AUTH_COOKIE = 'yr_token';
+
+function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of String(header).split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try { out[key] = decodeURIComponent(val); } catch { out[key] = val; }
+  }
+  return out;
+}
+
+function setAuthCookie(req, res, token) {
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+  const attrs = [
+    `${AUTH_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=3600',
+    ...(isSecure ? ['Secure'] : []),
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearAuthCookie(req, res) {
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+  const attrs = [
+    `${AUTH_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+    ...(isSecure ? ['Secure'] : []),
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
 /** Forward async errors to the error middleware. */
 const handle = (fn) => (req, res, next) => fn(req, res).then((body) => res.json(body)).catch(next);
 
-/** @param {ReturnType<import('../services/analyst.js').createAnalyst>} analyst */
-export function createApiRouter(analyst) {
+/**
+ * @param {ReturnType<import('../services/analyst.js').createAnalyst>} analyst
+ * @param {import('../services/reviews.js').ReviewStore & {isConfigured?: boolean}} [reviewStore]
+ * @param {{aiConfigured?: boolean, model?: string, authClient?: import('../services/auth.js').AuthClient}} [meta]
+ */
+export function createApiRouter(analyst, reviewStore, meta = {}) {
   const router = Router();
+  const authClient = meta.authClient;
+
+  router.get('/status', (_req, res) => {
+    res.json({
+      aiConfigured: Boolean(meta.aiConfigured),
+      firebaseConfigured: Boolean(reviewStore?.isConfigured),
+      authConfigured: Boolean(authClient?.isConfigured),
+      model: meta.model ?? '',
+    });
+  });
+
+  router.get('/auth/me', handle(async (req) => {
+    if (!authClient) return { user: null };
+    const token = parseCookies(req.headers.cookie)[AUTH_COOKIE];
+    const user = token ? await authClient.verifyToken(token) : null;
+    return { user };
+  }));
+
+  router.post('/auth/signup', handle(async (req, res) => {
+    if (!authClient) throw new HttpError(503, 'Authentication is not configured.');
+    const email = cleanString(req.body?.email, 'email', { max: 160, required: true });
+    if (!EMAIL_PATTERN.test(email)) throw new HttpError(400, 'Please enter a valid email address.');
+    const password = String(req.body?.password ?? '');
+    if (password.length < 6) throw new HttpError(400, 'Password must be at least 6 characters.');
+    const displayName = cleanString(req.body?.displayName, 'name', { max: 80 });
+    const { user, idToken } = await authClient.signUp(email, password, displayName);
+    setAuthCookie(req, res, idToken);
+    return { user };
+  }));
+
+  router.post('/auth/login', handle(async (req, res) => {
+    if (!authClient) throw new HttpError(503, 'Authentication is not configured.');
+    const email = cleanString(req.body?.email, 'email', { max: 160, required: true });
+    const password = String(req.body?.password ?? '');
+    if (!password) throw new HttpError(400, 'Please enter your password.');
+    const { user, idToken } = await authClient.signIn(email, password);
+    setAuthCookie(req, res, idToken);
+    return { user };
+  }));
+
+  router.post('/auth/guest', handle(async (req, res) => {
+    if (!authClient) throw new HttpError(503, 'Authentication is not configured.');
+    const { user, idToken } = await authClient.signInGuest();
+    setAuthCookie(req, res, idToken);
+    return { user };
+  }));
+
+  router.post('/auth/logout', (req, res) => {
+    clearAuthCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  router.get('/reviews', handle(async () => {
+    if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
+    const reviews = await reviewStore.list();
+    return { reviews };
+  }));
+
+  router.get('/reviews/:id', handle(async (req) => {
+    if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
+    if (!REVIEW_ID_PATTERN.test(req.params.id)) throw new HttpError(400, 'Invalid review id.');
+    const review = await reviewStore.get(req.params.id);
+    if (!review) throw new HttpError(404, 'Review not found.');
+    return review;
+  }));
+
+  router.post('/reviews', handle(async (req) => {
+    if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
+    const title = cleanString(req.body?.title, 'title', { max: 120 }) || 'My Year in Review';
+    const analysis = req.body?.analysis;
+    if (!analysis || typeof analysis !== 'object' || !Array.isArray(analysis.insights)) {
+      throw new HttpError(400, 'Run an analysis before saving a review.');
+    }
+    const id = req.body?.id ? cleanString(req.body.id, 'id', { max: 64 }) : undefined;
+    if (id && !REVIEW_ID_PATTERN.test(id)) throw new HttpError(400, 'Invalid review id.');
+    const sources = Array.isArray(req.body?.sources) ? req.body.sources.slice(0, 50) : [];
+    const plan = req.body?.plan && typeof req.body.plan === 'object' ? req.body.plan : null;
+    const story = req.body?.story && typeof req.body.story === 'object' ? req.body.story : null;
+    const chat = Array.isArray(req.body?.chat) ? req.body.chat.slice(-40) : [];
+    const saved = await reviewStore.save({ id, title, sources, analysis, plan, story, chat });
+    return {
+      id: saved.id,
+      title: saved.title,
+      createdAt: saved.createdAt,
+      updatedAt: saved.updatedAt,
+      insightCount: saved.insightCount,
+      sourceCount: saved.sourceCount,
+      hasPlan: Boolean(saved.plan),
+      hasStory: Boolean(saved.story),
+    };
+  }));
+
+  router.delete('/reviews/:id', handle(async (req) => {
+    if (!reviewStore) throw new HttpError(503, 'Firebase Firestore is not configured.');
+    if (!REVIEW_ID_PATTERN.test(req.params.id)) throw new HttpError(400, 'Invalid review id.');
+    const deleted = await reviewStore.remove(req.params.id);
+    if (!deleted) throw new HttpError(404, 'Review not found.');
+    return { deleted: true, id: req.params.id };
+  }));
 
   router.post('/analyze', handle(async (req) => {
     const records = validateRecords(req.body?.records);

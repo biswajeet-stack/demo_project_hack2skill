@@ -1,0 +1,42 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: reviews
+// Document ID: 16-char hex string (server-generated) or caller-supplied id
+// Fields (written exclusively by the server via Firebase Admin SDK):
+//   - id: string - review snapshot identifier
+//   - title: string - display title for the review
+//   - createdAt: string (ISO 8601) - creation timestamp
+//   - updatedAt: string (ISO 8601) - last updated timestamp
+//   - insightCount: number - count of analysis insights
+//   - sourceCount: number - count of sources
+//   - analysis: map (optional) - analysis output containing insights
+//   - sources: list (optional) - source entries
+//   - plan: any (optional) - generated plan data
+//   - story: any (optional) - generated story data
+//
+// ===============================================================
+// Access Architecture
+// ===============================================================
+//
+// This app ("Year-in-Review Analyst") uses a Node.js + Express backend.
+// ALL Firestore reads and writes occur strictly server-side through the
+// Firebase Admin SDK in `src/services/reviews.js` (which authenticates via
+// Application Default Credentials and bypasses Security Rules).
+//
+// The browser never connects directly to Firestore and there is no
+// client-side Firebase Authentication. All direct client access is
+// therefore denied by default.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Deny all direct client-side reads and writes across all collections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

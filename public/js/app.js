@@ -9,6 +9,7 @@ import { buildDashboard } from './charts.js';
 import { createChat } from './chat.js';
 import { createUploader } from './upload.js';
 import { createRewindPlayer } from './rewind-player.js';
+import { createServerReviewStore, createDeviceReviewStore } from './review-store.js';
 // reports.js and rewind.js are loaded on demand (dynamic import) the first time
 // someone exports or plays the Rewind, so the initial page load stays small.
 
@@ -44,7 +45,6 @@ const state = {
   chatPending: false,
   demoFocus: '',
   savedReviewId: null,
-  firebaseConfigured: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -558,9 +558,7 @@ async function checkStatusAndReviews() {
       return;
     }
 
-    state.firebaseConfigured = Boolean(status.firebaseConfigured);
-    $('saved-reviews-section').hidden = !state.firebaseConfigured;
-    $('save-review-btn').hidden = !state.firebaseConfigured;
+    setReviewStore(status, auth?.user);
 
     if (auth?.user) {
       const label = auth.user.isAnonymous ? 'Guest' : (auth.user.displayName || auth.user.email);
@@ -577,16 +575,41 @@ async function checkStatusAndReviews() {
     if (!status.aiConfigured) {
       announce('Tip: Add your GEMINI_API_KEY in .env and restart the server to run live AI analysis.');
     }
-    if (state.firebaseConfigured) await loadSavedReviews();
+    await loadSavedReviews();
   } catch {
     // Status endpoint optional in degraded mode.
   }
 }
 
+/** @type {import('./review-store.js').ReviewStore | null} */
+let reviewStore = null;
+
+const STORAGE_NOTES = {
+  server: 'Nothing is stored unless you choose Save; saved reviews are kept in your account and visible only to you.',
+  device: 'Nothing is uploaded for storage: Save keeps the review in this browser, on this device only, under your sign-in.',
+  none: 'Nothing you upload is stored.',
+};
+
+/**
+ * Pick where Save writes: Firestore when the server has credentials, otherwise
+ * this browser for a signed-in user. The footer says which, so the privacy
+ * promise always matches what actually happens.
+ */
+function setReviewStore(status, user) {
+  if (status.firebaseConfigured) reviewStore = createServerReviewStore({ getJson, postJson, deleteJson });
+  else if (user?.uid && globalThis.localStorage) reviewStore = createDeviceReviewStore(user.uid);
+  else reviewStore = null;
+  const kind = reviewStore?.kind ?? 'none';
+  $('saved-reviews-section').hidden = !reviewStore;
+  $('save-review-btn').hidden = !reviewStore;
+  $('saved-reviews-heading').textContent = kind === 'device' ? 'Saved on this device' : 'Your saved reviews';
+  $('storage-note').textContent = STORAGE_NOTES[kind];
+}
+
 async function loadSavedReviews() {
-  if (!state.firebaseConfigured) return;
+  if (!reviewStore) return;
   try {
-    const { reviews } = await getJson('/api/reviews');
+    const reviews = await reviewStore.list();
     $('saved-reviews-empty').hidden = reviews.length > 0;
     $('saved-reviews-empty').textContent = 'No saved reviews yet.';
     replaceChildren($('saved-reviews-list'), reviews.map((r) => el('li', {},
@@ -611,7 +634,7 @@ async function saveCurrentReview() {
   if (!state.analysis) return;
   const title = $('report-title').value.trim() || 'My 2026 Year in Review';
   await withBusy($('save-review-btn'), 'Saving…', async () => {
-    const saved = await postJson('/api/reviews', {
+    const saved = await reviewStore.save({
       id: state.savedReviewId ?? undefined,
       title,
       sources: state.sources,
@@ -622,13 +645,13 @@ async function saveCurrentReview() {
     });
     state.savedReviewId = saved.id;
     await loadSavedReviews();
-    announce(`Saved "${saved.title}".`, 'success');
+    announce(`Saved "${saved.title}"${reviewStore.kind === 'device' ? ' on this device' : ' to your account'}.`, 'success');
   });
 }
 
 async function openSavedReview(id) {
   try {
-    const review = await getJson(`/api/reviews/${encodeURIComponent(id)}`);
+    const review = await reviewStore.get(id);
     state.savedReviewId = review.id;
     state.sources = Array.isArray(review.sources) ? review.sources : [];
     state.nextId = allRecords().length + 1;
@@ -660,7 +683,7 @@ async function openSavedReview(id) {
 
 async function removeSavedReview(id, title) {
   try {
-    await deleteJson(`/api/reviews/${encodeURIComponent(id)}`);
+    await reviewStore.remove(id);
     if (state.savedReviewId === id) state.savedReviewId = null;
     await loadSavedReviews();
     announce(`Deleted "${title}".`, 'success');
